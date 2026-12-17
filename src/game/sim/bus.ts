@@ -8,7 +8,7 @@ export const WHEELBASE = 7.24;
 /** model origin sits this far ahead of the rear axle */
 export const ORIGIN_AHEAD = 3.354;
 export const HALF_WIDTH = 1.3;
-export const MAX_STEER = 0.78;
+export const MAX_STEER = 0.9; // enough lock to follow the tight corner wires
 export const STEER_RATE = 1.1;
 export const TOP_SPEED = 18; // 65 km/h on the wire
 export const BATTERY_TOP_SPEED = 8.3; // 30 km/h off the wire

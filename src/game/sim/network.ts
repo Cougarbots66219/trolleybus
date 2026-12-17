@@ -71,6 +71,10 @@ function finish(e: Omit<Edge, "cum" | "len">): Edge {
   return { ...e, cum, len };
 }
 
+/** Corner wires are tight quarter circles of at most these radii. */
+export const RIGHT_TURN_RADIUS = 6.5;
+export const LEFT_TURN_RADIUS = 11;
+
 /** Wires keep at least this far out from the kerb corner they turn around. */
 export const KERB_MARGIN = 1;
 
@@ -175,7 +179,8 @@ export function buildNetwork(
             const cz = din.x !== 0 ? a.z : b.z;
             const legA = Math.hypot(cx - a.x, cz - a.z);
             const legB = Math.hypot(b.x - cx, b.z - cz);
-            let r = Math.min(legA, legB);
+            // the owner wants tight corners: a sharp quarter turn, not a long sweeping curve
+            let r = Math.min(legA, legB, k === 3 ? RIGHT_TURN_RADIUS : LEFT_TURN_RADIUS);
             if (k === 3) {
               // a right turn hugs the kerb corner: use the widest arc that still stays over the road
               const roadIn = hin % 2 === 0 ? av : st;
