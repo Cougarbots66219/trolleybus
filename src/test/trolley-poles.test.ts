@@ -65,7 +65,7 @@ describe("trolley poles", () => {
   it("follow the switch set by the turn signal and take the curve", () => {
     const b = startOnLane();
     setSignal(b, -1);
-    // tight corner wires are taken at walking-bus speed
+    // corner wires are taken slowly
     drive(b, net, 90, 3.5, true);
     // signal cancels after the turn; the poles must have gone through a left curve
     expect(b.pole.lastSwitch).toBe("left");
