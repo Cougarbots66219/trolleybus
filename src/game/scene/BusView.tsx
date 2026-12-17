@@ -17,23 +17,51 @@ const BASE_Z = POLE_BASE_AHEAD - ORIGIN_AHEAD;
 /** rope drums on the rear panel */
 const DRUM = { x: 0.55, y: 1.55, z: -6.14 };
 
-/** Paints the single-colour body as a white bus with a blue band, dark skirt and grey roof. */
+/** World-to-bus transform, refreshed every frame so the paint is laid out in the bus's own length, height and width. */
+const BUS_INV = new THREE.Matrix4();
+
+/**
+ * "Live Wire" livery, painted onto the single-colour body: a pearl front, a navy-to-teal sweep that
+ * rises to the roof at the rear, cyan and amber pinstripes riding the sweep, and a lightning bolt.
+ * Bus space: x across, y up from the road, z along the bus (front at about +6, rear at about -6).
+ */
 function liveryMaterial(): THREE.MeshPhysicalMaterial {
-  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.25, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.15, side: THREE.DoubleSide });
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.3, roughness: 0.3, clearcoat: 0.9, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
+    shader.uniforms["uBusInv"] = { value: BUS_INV };
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vBusY;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBusY = (modelMatrix * vec4(transformed, 1.0)).y;");
+      .replace("#include <common>", "#include <common>\nuniform mat4 uBusInv;\nvarying vec3 vBus;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBus = (uBusInv * modelMatrix * vec4(transformed, 1.0)).xyz;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying float vBusY;")
+      .replace("#include <common>", "#include <common>\nvarying vec3 vBus;")
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        vec3 livery = vec3(0.93, 0.94, 0.95);
-        livery = mix(livery, vec3(0.02, 0.16, 0.46), step(0.66, vBusY) * step(vBusY, 0.98));
-        livery = mix(livery, vec3(0.95, 0.62, 0.05), step(0.98, vBusY) * step(vBusY, 1.04));
-        livery = mix(livery, vec3(0.05, 0.06, 0.08), step(vBusY, 0.36));
-        livery = mix(livery, vec3(0.62, 0.65, 0.68), step(2.92, vBusY));
+        float by = vBus.y;
+        float bz = vBus.z;
+        float aa = 0.012;
+        // how far the sweep has risen: 0 at the front, 1 at the rear
+        float rise = 1.0 - smoothstep(-4.6, 3.8, bz);
+        float edge = 0.62 + 2.5 * pow(rise, 1.35) + 0.05 * sin(bz * 1.7);
+        vec3 pearl = vec3(0.94, 0.95, 0.96);
+        vec3 deep = mix(vec3(0.0, 0.42, 0.46), vec3(0.02, 0.05, 0.2), 1.0 - smoothstep(-6.0, 1.5, bz));
+        vec3 cyan = vec3(0.1, 0.85, 0.95);
+        vec3 amber = vec3(1.0, 0.62, 0.05);
+        vec3 livery = pearl;
+        // amber then cyan pinstripes just above the sweep
+        livery = mix(livery, amber, smoothstep(edge + 0.26, edge + 0.26 - aa, by) * smoothstep(edge + 0.17, edge + 0.17 + aa, by));
+        livery = mix(livery, cyan, smoothstep(edge + 0.11, edge + 0.11 - aa, by) * smoothstep(edge + 0.04, edge + 0.04 + aa, by));
+        float inSweep = smoothstep(edge, edge - aa, by);
+        livery = mix(livery, deep, inSweep);
+        // lightning bolt across the dark rear half
+        float tri = abs(fract(bz * 0.55) - 0.5) * 2.0;
+        float boltY = 1.25 + 0.5 * tri + 0.12 * rise;
+        float bolt = smoothstep(0.05, 0.05 - aa, abs(by - boltY)) * smoothstep(-0.6, -1.0, bz) * smoothstep(-5.9, -5.5, bz);
+        livery = mix(livery, cyan, bolt * inSweep);
+        // thin amber sill line, dark skirt, satin grey roof
+        livery = mix(livery, amber, smoothstep(0.47, 0.47 - aa, by) * smoothstep(0.42, 0.42 + aa, by));
+        livery = mix(livery, vec3(0.04, 0.05, 0.07), smoothstep(0.42, 0.42 - aa, by));
+        livery = mix(livery, vec3(0.2, 0.22, 0.25), smoothstep(2.94, 2.94 + aa, by));
         diffuseColor.rgb = livery;`,
       );
   };
@@ -227,6 +255,8 @@ export function BusView() {
     const fz = Math.cos(b.heading);
     o.position.set(b.x + fx * ORIGIN_AHEAD, 0, b.z + fz * ORIGIN_AHEAD);
     o.rotation.y = b.heading;
+    o.updateMatrixWorld();
+    BUS_INV.copy(o.matrixWorld).invert();
     if (tilt.current) {
       // body leans out of a turn and dips under braking
       tilt.current.rotation.z = THREE.MathUtils.clamp(-b.accelLat * 0.012, -0.05, 0.05);
