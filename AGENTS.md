@@ -28,3 +28,11 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Trolleybus game
+
+- **Sim / scene split.** `src/game/sim/` is plain TypeScript (no React, no three.js) and owns all rules: driving, pole tracking, dewiring, stops, fares. `src/game/scene/` only draws sim state; `src/game/ui/` is the DOM HUD. Why: the rules are unit-tested (`src/test/trolley-poles.test.ts`) and cannot be checked by eye in the sandbox.
+- **One stepper.** `Stepper` in `src/game/Game.tsx` is the only place the sim, audio and one-shot effects advance. Per-frame state lives in `src/game/store.ts`, never in React state.
+- **City model.** The uploaded city is pre-joined per block, meshopt-compressed and hosted as an asset pointer in `src/assets/models/`; `City.tsx` draws it twice, the second copy mirrored about `MIRROR_Z` with clip planes at the seam. Road, building and shelter positions in `sim/world.ts` and `sim/city-data.json` were measured from that model: change them together.
+- **Wire network.** Wires, guidance and traffic all come from `buildNetwork` in `sim/network.ts`; wire meshes are generated from the same edges the poles track, so never place wires by hand.
+- **Dev hooks.** In dev, `window.__game` exposes the game, `sim(seconds, input)`, `place`, `dewire`; URL params `?start=1&lite=1&cam=chase|cockpit|poles|top|side&time=&weather=`. Check renders with `verify.py --renderer lavapipe` and `lite=1`: the full scene is too heavy for the sandbox's CPU renderer.

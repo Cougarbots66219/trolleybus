@@ -1,0 +1,304 @@
+import { ArrowLeft, ArrowRight, ArrowUp, BatteryCharging, Camera, DoorOpen, Users, Zap, ZapOff } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+
+import { startAudio } from "../audio";
+import { CURVE_WARN_SPEED, WARN_SWING } from "../sim/bus";
+import { CAPACITY, SHIFT_STOPS, actionDoors, actionPoles, actionRestring, actionSignal, type Game } from "../sim/game";
+import { getGame, input, nextCamera, useUi } from "../store";
+import { Minimap } from "./Minimap";
+
+const MPH = 2.23694;
+const FT = 3.28084;
+const feet = (m: number) => {
+  const f = m * FT;
+  return f > 1000 ? `${(f / 5280).toFixed(1)} mi` : `${Math.max(0, Math.round(f / 10) * 10)} ft`;
+};
+const clock = (s: number) => `${Math.floor(Math.abs(s) / 60)}:${String(Math.floor(Math.abs(s) % 60)).padStart(2, "0")}`;
+
+function read(g: Game) {
+  const b = g.bus;
+  const st = g.stops[g.activeStop];
+  const e = b.pole.state === "wire" ? g.net.edges[b.pole.edge] : undefined;
+  const onCurve = !!e && (e.kind === "left" || e.kind === "right");
+  return {
+    phase: g.phase,
+    mph: Math.round(Math.abs(b.v) * MPH),
+    gear: b.gear === -1 ? "R" : Math.abs(b.v) < 0.05 && b.motor === 0 ? "N" : "D",
+    power: b.power,
+    pole: b.pole.state,
+    battery: b.battery,
+    motor: b.motor,
+    doors: b.doorsOpen,
+    signal: b.signal,
+    passengers: g.passengers,
+    earnings: g.earnings,
+    served: g.served,
+    stop: st?.name ?? "",
+    pathDist: g.nav.path?.dist ?? -1,
+    offWire: g.nav.offWire,
+    nextKind: g.nav.nextKind,
+    nextDist: g.nav.nextDist,
+    switchDist: g.nav.switchDist,
+    switchSet: g.nav.switchSet,
+    left: g.legAllowance - g.legTime,
+    toast: g.toast && g.toast.until > g.clock ? g.toast : null,
+    inZone: g.inZone,
+    service: g.service.state,
+    toBoard: g.service.toBoard,
+    toAlight: g.service.toAlight,
+    stopped: Math.abs(b.v) < 0.15,
+    swingWarn: b.pole.state === "wire" && Math.abs(b.pole.swing) > WARN_SWING,
+    curveWarn: onCurve && Math.abs(b.v) > CURVE_WARN_SPEED,
+  };
+}
+
+const POLE_LABEL: Record<string, string> = {
+  wire: "ON WIRE",
+  flying: "DEWIRED",
+  retrieved: "DEWIRED",
+  lowering: "LOWERING",
+  down: "HOOKED DOWN",
+  restring: "RESTRINGING",
+};
+const TURN_LABEL = { left: "LEFT", right: "RIGHT", straight: "STRAIGHT", lane: "STRAIGHT" } as const;
+
+function TurnIcon({ kind, className }: { kind: string | null; className?: string }) {
+  if (kind === "left") return <ArrowLeft className={className} />;
+  if (kind === "right") return <ArrowRight className={className} />;
+  return <ArrowUp className={className} />;
+}
+
+const panel = "rounded-lg border border-border bg-card backdrop-blur-md shadow-lg";
+
+function Hold({ label, on, className = "", children }: { label: string; on: (down: boolean) => void; className?: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className={`pointer-events-auto flex h-14 w-14 touch-none items-center justify-center rounded-full border border-border bg-card text-lg font-semibold backdrop-blur-md active:bg-primary active:text-primary-foreground ${className}`}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        startAudio();
+        on(true);
+      }}
+      onPointerUp={() => on(false)}
+      onPointerCancel={() => on(false)}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Hud() {
+  const ui = useUi();
+  const [s, setS] = useState(() => read(getGame()));
+  useEffect(() => {
+    const id = window.setInterval(() => setS(read(getGame())), 100);
+    return () => window.clearInterval(id);
+  }, []);
+  if (s.phase !== "driving" || ui.paused) return null;
+  const g = getGame();
+
+  const dewired = s.pole === "flying" || s.pole === "retrieved";
+  const blink = "animate-pulse";
+  // which hint matters most right now
+  let prompt: { text: string; tone: "info" | "good" | "bad" } | null = null;
+  if (dewired) prompt = { text: s.stopped ? "Press R to put the poles back on the wire" : "Poles are off the wire: stop under the wires, then press R", tone: "bad" };
+  else if (s.power === "none") prompt = { text: "Battery flat. Press T for a tow back to the wires", tone: "bad" };
+  else if (s.swingWarn) prompt = { text: "Poles at the edge of their reach: steer back under the wires", tone: "bad" };
+  else if (s.curveWarn) prompt = { text: "Slow down: the poles will jump the wire in this curve", tone: "bad" };
+  else if (s.inZone && s.stopped && !s.doors && s.service === "idle") prompt = { text: "Press F to open the doors", tone: "good" };
+  else if (s.service === "alighting" || s.service === "boarding") prompt = { text: `Passengers ${s.service}… ${s.toAlight + s.toBoard} to go`, tone: "info" };
+  else if (s.service === "done" && s.doors) prompt = { text: "Press F to close the doors", tone: "good" };
+  else if (s.offWire) prompt = { text: "Off the wire network: head back to a wired street (blue on the map)", tone: "info" };
+
+  const switchNear = s.switchDist < 70 && s.switchSet;
+  const wanted = s.nextKind && s.nextDist < s.switchDist + 8 ? s.nextKind : null;
+  const switchWrong = switchNear && wanted && wanted !== s.switchSet;
+  const toneClass = { info: "text-foreground", good: "text-success", bad: "text-destructive" };
+
+  return (
+    <div className="pointer-events-none absolute inset-0 font-sans">
+      {/* route and next stop */}
+      <div className="absolute left-3 top-3 flex max-w-[calc(100vw-13.5rem)] flex-col gap-2 sm:left-4 sm:top-4">
+        <div className={`${panel} px-4 py-3`}>
+          <div className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Next stop</div>
+          <div className="font-display text-2xl font-semibold uppercase leading-tight tracking-wide text-primary sm:text-3xl">{s.stop}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-sm">
+            <span>{s.pathDist >= 0 ? feet(s.pathDist) : "—"}</span>
+            <span className={s.left < 0 ? "text-destructive" : s.left < 15 ? "text-primary" : "text-success"}>{s.left < 0 ? `LATE ${clock(s.left)}` : `${clock(s.left)} left`}</span>
+          </div>
+        </div>
+        {s.pathDist >= 0 && (
+          <div className={`${panel} flex items-center gap-3 px-4 py-2`}>
+            <TurnIcon kind={s.nextKind} className="h-8 w-8 shrink-0 text-primary" />
+            <div className="min-w-0 text-sm leading-tight">
+              {s.nextKind ? (
+                <>
+                  <div className="font-display text-lg font-semibold uppercase tracking-wide">
+                    {TURN_LABEL[s.nextKind]} <span className="font-mono text-sm font-normal text-muted-foreground">in {feet(s.nextDist)}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {s.nextKind === "left" ? "Signal left (Q) before the switch" : s.nextKind === "right" ? "Signal right (E) before the switch" : "No signal: the switch stays straight"}
+                  </div>
+                </>
+              ) : (
+                <div className="font-display text-lg font-semibold uppercase tracking-wide">Stop ahead on the right</div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* compact readout for touch screens, where the dashboard makes way for the controls */}
+      <div className={`${panel} absolute left-1/2 top-3 hidden -translate-x-1/2 items-center gap-3 px-3 py-1.5 font-mono text-sm font-semibold pointer-coarse:flex`}>
+        <span>{s.mph} mph</span>
+        <span className={s.pole === "wire" ? "text-line" : dewired ? "text-destructive" : "text-primary"}>{s.pole === "wire" ? "LINE" : POLE_LABEL[s.pole]}</span>
+        <span className="text-muted-foreground">{Math.round(s.battery * 100)}%</span>
+        <span className={s.earnings < 0 ? "text-destructive" : "text-success"}>${s.earnings.toFixed(0)}</span>
+        <span>
+          {s.served}/{SHIFT_STOPS}
+        </span>
+      </div>
+
+      {/* map */}
+      <div className={`${panel} absolute right-3 top-3 p-1.5 sm:right-4 sm:top-4`}>
+        <Minimap />
+      </div>
+
+      {/* switch indicator and prompts */}
+      <div className="absolute inset-x-0 top-[15.5rem] flex flex-col items-center gap-2 px-3 lg:top-4 lg:px-80">
+        {switchNear && (
+          <div className={`${panel} flex items-center gap-3 px-4 py-2 ${switchWrong ? "border-destructive" : ""}`}>
+            <span className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Wire switch {feet(s.switchDist)}</span>
+            <TurnIcon kind={s.switchSet} className={`h-6 w-6 ${switchWrong ? `text-destructive ${blink}` : "text-success"}`} />
+            <span className={`font-display text-lg font-semibold uppercase ${switchWrong ? "text-destructive" : "text-success"}`}>
+              set {TURN_LABEL[s.switchSet ?? "straight"]}
+            </span>
+          </div>
+        )}
+        {prompt && <div className={`${panel} px-4 py-2 text-center text-sm font-medium ${toneClass[prompt.tone]}`}>{prompt.text}</div>}
+        {s.toast && (
+          <div role="status" className={`${panel} max-w-xl px-4 py-2 text-center text-sm ${toneClass[s.toast.tone]}`}>
+            {s.toast.text}
+          </div>
+        )}
+      </div>
+
+      {/* dashboard */}
+      <div className={`${panel} absolute bottom-3 left-3 w-60 p-3 pointer-coarse:hidden sm:bottom-4 sm:left-4 sm:w-72 sm:p-4`}>
+        <div className="flex items-end justify-between">
+          <div className="flex items-baseline gap-2">
+            <span className="font-mono text-5xl font-semibold tabular-nums leading-none">{s.mph}</span>
+            <span className="text-xs font-semibold tracking-widest text-muted-foreground">MPH</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <ArrowLeft className={`h-6 w-6 ${s.signal === -1 ? `text-success ${blink}` : "text-muted-foreground/40"}`} />
+            <span className="flex h-8 w-8 items-center justify-center rounded border border-border font-mono text-lg font-semibold">{s.gear}</span>
+            <ArrowRight className={`h-6 w-6 ${s.signal === 1 ? `text-success ${blink}` : "text-muted-foreground/40"}`} />
+          </div>
+        </div>
+        {/* traction / regeneration meter */}
+        <div className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className="flex w-1/3 justify-end">
+            <div className="h-full bg-success" style={{ width: `${Math.max(0, -s.motor) * 100}%` }} />
+          </div>
+          <div className="w-2/3">
+            <div className="h-full bg-primary" style={{ width: `${Math.max(0, s.motor) * 100}%` }} />
+          </div>
+        </div>
+        <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
+          <dt className="flex items-center gap-1.5 text-muted-foreground">
+            {s.power === "wire" ? <Zap className="h-4 w-4 text-line" /> : s.power === "battery" ? <BatteryCharging className="h-4 w-4 text-primary" /> : <ZapOff className="h-4 w-4 text-destructive" />}
+            Power
+          </dt>
+          <dd className={`text-right font-mono font-semibold ${s.power === "wire" ? "text-line" : s.power === "battery" ? "text-primary" : "text-destructive"}`}>
+            {s.power === "wire" ? "LINE 600 V" : s.power === "battery" ? "BATTERY" : "NO POWER"}
+          </dd>
+          <dt className="text-muted-foreground">Poles</dt>
+          <dd className={`text-right font-mono font-semibold ${s.pole === "wire" ? "text-success" : dewired ? `text-destructive ${blink}` : "text-primary"}`}>{POLE_LABEL[s.pole]}</dd>
+          <dt className="text-muted-foreground">Battery</dt>
+          <dd className="flex items-center gap-2">
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+              <div className={`h-full ${s.battery < 0.2 ? "bg-destructive" : "bg-success"}`} style={{ width: `${s.battery * 100}%` }} />
+            </div>
+            <span className="w-10 text-right font-mono text-xs">{Math.round(s.battery * 100)}%</span>
+          </dd>
+          <dt className="flex items-center gap-1.5 text-muted-foreground">
+            <DoorOpen className="h-4 w-4" />
+            Doors
+          </dt>
+          <dd className={`text-right font-mono font-semibold ${s.doors ? "text-primary" : ""}`}>{s.doors ? "OPEN" : "CLOSED"}</dd>
+        </dl>
+      </div>
+
+      {/* shift */}
+      <div className={`${panel} absolute bottom-3 right-3 w-44 p-3 pointer-coarse:hidden sm:bottom-4 sm:right-4 sm:w-56 sm:p-4`}>
+        <div className="font-mono text-3xl font-semibold tabular-nums leading-none">
+          <span className={s.earnings < 0 ? "text-destructive" : "text-success"}>
+            {s.earnings < 0 ? "−" : ""}${Math.abs(s.earnings).toFixed(2)}
+          </span>
+        </div>
+        <div className="mt-1 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Shift earnings</div>
+        <div className="mt-3 flex items-center justify-between text-sm">
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            <Users className="h-4 w-4" /> On board
+          </span>
+          <span className="font-mono font-semibold">
+            {s.passengers}/{CAPACITY}
+          </span>
+        </div>
+        <div className="mt-1.5 flex items-center justify-between text-sm">
+          <span className="text-muted-foreground">Stops</span>
+          <span className="font-mono font-semibold">
+            {s.served}/{SHIFT_STOPS}
+          </span>
+        </div>
+        <div className="mt-3 hidden border-t border-border pt-2 text-[0.7rem] leading-relaxed text-muted-foreground pointer-fine:block">
+          <b className="text-foreground">Q/E</b> signal · <b className="text-foreground">F</b> doors · <b className="text-foreground">R</b> restring
+          <br />
+          <b className="text-foreground">P</b> poles · <b className="text-foreground">C</b> camera · <b className="text-foreground">H</b> horn · <b className="text-foreground">Esc</b> menu
+        </div>
+      </div>
+
+      {/* touch controls */}
+      <div className="absolute inset-x-0 bottom-3 hidden items-end justify-between px-3 pointer-coarse:flex">
+        <div className="flex gap-2">
+          <Hold label="Steer left" on={(d) => (input.steer = d ? -1 : 0)}>
+            ◀
+          </Hold>
+          <Hold label="Steer right" on={(d) => (input.steer = d ? 1 : 0)}>
+            ▶
+          </Hold>
+        </div>
+        <div className="flex flex-wrap justify-center gap-2 px-2">
+          {(
+            [
+              ["Signal left", "Q", () => actionSignal(g, -1)],
+              ["Signal right", "E", () => actionSignal(g, 1)],
+              ["Doors", "F", () => actionDoors(g)],
+              ["Restring poles", "R", () => actionRestring(g)],
+              ["Lower or raise poles", "P", () => actionPoles(g)],
+            ] as const
+          ).map(([label, key, run]) => (
+            <button key={key} type="button" aria-label={label} onClick={run} className="pointer-events-auto h-11 w-11 rounded-md border border-border bg-card font-mono font-semibold backdrop-blur-md active:bg-primary active:text-primary-foreground">
+              {key}
+            </button>
+          ))}
+          <button type="button" aria-label="Change camera" onClick={nextCamera} className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-md border border-border bg-card backdrop-blur-md">
+            <Camera className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="flex gap-2">
+          <Hold label="Brake" on={(d) => (input.brake = d ? 1 : 0)}>
+            ▼
+          </Hold>
+          <Hold label="Accelerate" on={(d) => (input.throttle = d ? 1 : 0)}>
+            ▲
+          </Hold>
+        </div>
+      </div>
+    </div>
+  );
+}

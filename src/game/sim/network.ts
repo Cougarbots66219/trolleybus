@@ -1,0 +1,301 @@
+// Directed lane graph used for the overhead wires, for traffic and for route guidance.
+// Pure TypeScript: no React, no three.js.
+import type { RoadSpec } from "./world";
+
+export type Kind = "lane" | "straight" | "left" | "right";
+
+export interface Pt {
+  x: number;
+  z: number;
+}
+
+export interface Edge {
+  id: number;
+  from: number;
+  to: number;
+  kind: Kind;
+  pts: Pt[];
+  cum: number[];
+  len: number;
+  /** 0 = south (+z), 1 = east (+x), 2 = north, 3 = west: heading at the start of the edge */
+  heading: number;
+  /** junction index for edges inside a junction, -1 for lanes */
+  junction: number;
+  /** distance from the lane centre to the kerb on the right */
+  curb: number;
+}
+
+export interface NetNode {
+  id: number;
+  x: number;
+  z: number;
+  out: number[];
+  inn: number[];
+}
+
+export interface Network {
+  nodes: NetNode[];
+  edges: Edge[];
+  junctions: Pt[];
+}
+
+export interface Sample {
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+}
+
+/** Unit vectors for heading index h: forward (dx, dz). The right-hand side is (-dz, dx). */
+export const DIRS: readonly Pt[] = [
+  { x: 0, z: 1 },
+  { x: 1, z: 0 },
+  { x: 0, z: -1 },
+  { x: -1, z: 0 },
+];
+
+function dirOf(h: number): Pt {
+  return DIRS[((h % 4) + 4) % 4] ?? { x: 0, z: 1 };
+}
+
+function finish(e: Omit<Edge, "cum" | "len">): Edge {
+  const cum = [0];
+  let len = 0;
+  for (let i = 1; i < e.pts.length; i++) {
+    const a = e.pts[i - 1];
+    const b = e.pts[i];
+    if (!a || !b) continue;
+    len += Math.hypot(b.x - a.x, b.z - a.z);
+    cum.push(len);
+  }
+  return { ...e, cum, len };
+}
+
+/**
+ * Builds lanes on the right-hand side of every listed road and, at every crossing,
+ * a straight, a left and a right connection for each approach.
+ */
+export function buildNetwork(
+  avenues: RoadSpec[],
+  streets: RoadSpec[],
+  laneOff: (w: number) => number,
+  setback: number,
+): Network {
+  const nodes: NetNode[] = [];
+  const edges: Edge[] = [];
+  const junctions: Pt[] = [];
+  const addNode = (x: number, z: number) => {
+    const n: NetNode = { id: nodes.length, x, z, out: [], inn: [] };
+    nodes.push(n);
+    return n;
+  };
+  const addEdge = (
+    from: NetNode,
+    to: NetNode,
+    kind: Kind,
+    pts: Pt[],
+    heading: number,
+    junction: number,
+    curb: number,
+  ) => {
+    const e = finish({ id: edges.length, from: from.id, to: to.id, kind, pts, heading, junction, curb });
+    edges.push(e);
+    from.out.push(e.id);
+    to.inn.push(e.id);
+  };
+
+  const nA = avenues.length;
+  const nS = streets.length;
+  // entry[i][j][h] / exit[i][j][h]
+  const entry: (NetNode | null)[][][] = [];
+  const exit: (NetNode | null)[][][] = [];
+  const exists = (i: number, j: number) => i >= 0 && i < nA && j >= 0 && j < nS;
+
+  for (let i = 0; i < nA; i++) {
+    entry.push([]);
+    exit.push([]);
+    for (let j = 0; j < nS; j++) {
+      const av = avenues[i];
+      const st = streets[j];
+      const en: (NetNode | null)[] = [null, null, null, null];
+      const ex: (NetNode | null)[] = [null, null, null, null];
+      entry[i]?.push(en);
+      exit[i]?.push(ex);
+      if (!av || !st) continue;
+      const jid = junctions.length;
+      junctions.push({ x: av.c, z: st.c });
+      for (let h = 0; h < 4; h++) {
+        const d = dirOf(h);
+        const onAvenue = h % 2 === 0;
+        const road = onAvenue ? av : st;
+        const cross = onAvenue ? st : av;
+        const off = laneOff(road.w);
+        const rx = -d.z * off;
+        const rz = d.x * off;
+        const reach = cross.w / 2 + setback;
+        // neighbour this approach comes from / departs to
+        const hasIn = exists(i - d.x, j - d.z);
+        const hasOut = exists(i + d.x, j + d.z);
+        if (hasIn) en[h] = addNode(av.c + rx - d.x * reach, st.c + rz - d.z * reach);
+        if (hasOut) ex[h] = addNode(av.c + rx + d.x * reach, st.c + rz + d.z * reach);
+      }
+      for (let hin = 0; hin < 4; hin++) {
+        const a = en[hin];
+        if (!a) continue;
+        for (let k = 0; k < 4; k++) {
+          const hout = (hin + k) % 4;
+          if (k === 2) continue;
+          const b = ex[hout];
+          if (!b) continue;
+          const kind: Kind = k === 0 ? "straight" : k === 1 ? "left" : "right";
+          let pts: Pt[];
+          if (k === 0) {
+            pts = [
+              { x: a.x, z: a.z },
+              { x: b.x, z: b.z },
+            ];
+          } else {
+            // corner where the two lane lines meet, then a rounded cubic through it
+            const din = dirOf(hin);
+            const cx = din.x !== 0 ? b.x : a.x;
+            const cz = din.x !== 0 ? a.z : b.z;
+            const K = 0.5523;
+            const p1 = { x: a.x + (cx - a.x) * K, z: a.z + (cz - a.z) * K };
+            const p2 = { x: b.x + (cx - b.x) * K, z: b.z + (cz - b.z) * K };
+            pts = [];
+            const N = 18;
+            for (let s = 0; s <= N; s++) {
+              const t = s / N;
+              const u = 1 - t;
+              pts.push({
+                x: u * u * u * a.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * b.x,
+                z: u * u * u * a.z + 3 * u * u * t * p1.z + 3 * u * t * t * p2.z + t * t * t * b.z,
+              });
+            }
+          }
+          addEdge(a, b, kind, pts, hin, jid, 0);
+        }
+      }
+    }
+  }
+  // lanes between neighbouring junctions
+  for (let i = 0; i < nA; i++) {
+    for (let j = 0; j < nS; j++) {
+      for (let h = 0; h < 4; h++) {
+        const d = dirOf(h);
+        const a = exit[i]?.[j]?.[h];
+        const b = entry[i + d.x]?.[j + d.z]?.[h];
+        if (!a || !b) continue;
+        const road = h % 2 === 0 ? avenues[i] : streets[j];
+        const w = road?.w ?? 16;
+        addEdge(a, b, "lane", [{ x: a.x, z: a.z }, { x: b.x, z: b.z }], h, -1, w / 2 - laneOff(w));
+      }
+    }
+  }
+  return { nodes, edges, junctions };
+}
+
+/** Position and unit tangent at arc length s along an edge (s is clamped to the edge). */
+export function pointAt(e: Edge, s: number, out: Sample): Sample {
+  const n = e.pts.length;
+  let i = 1;
+  while (i < n - 1 && (e.cum[i] ?? 0) < s) i++;
+  const a = e.pts[i - 1] ?? { x: 0, z: 0 };
+  const b = e.pts[i] ?? a;
+  const c0 = e.cum[i - 1] ?? 0;
+  const seg = (e.cum[i] ?? c0) - c0 || 1;
+  const t = Math.min(1, Math.max(0, (s - c0) / seg));
+  out.x = a.x + (b.x - a.x) * t;
+  out.z = a.z + (b.z - a.z) * t;
+  out.tx = (b.x - a.x) / seg;
+  out.tz = (b.z - a.z) / seg;
+  return out;
+}
+
+export interface Nearest {
+  edge: number;
+  s: number;
+  dist: number;
+}
+
+/** Closest point on any edge accepted by the filter; brute force, for occasional use. */
+export function nearestOnNetwork(
+  net: Network,
+  x: number,
+  z: number,
+  accept?: (e: Edge, tx: number, tz: number) => boolean,
+): Nearest | null {
+  let best: Nearest | null = null;
+  for (const e of net.edges) {
+    for (let i = 1; i < e.pts.length; i++) {
+      const a = e.pts[i - 1];
+      const b = e.pts[i];
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const l2 = dx * dx + dz * dz || 1;
+      const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+      const px = a.x + dx * t;
+      const pz = a.z + dz * t;
+      const dist = Math.hypot(px - x, pz - z);
+      if (best && dist >= best.dist) continue;
+      const l = Math.sqrt(l2);
+      if (accept && !accept(e, dx / l, dz / l)) continue;
+      best = { edge: e.id, s: (e.cum[i - 1] ?? 0) + t * l, dist };
+    }
+  }
+  return best;
+}
+
+export interface Path {
+  edges: number[];
+  dist: number;
+}
+
+/** Shortest drive along the graph from (fromEdge, fromS) to (toEdge, toS). */
+export function findPath(
+  net: Network,
+  fromEdge: number,
+  fromS: number,
+  toEdge: number,
+  toS: number,
+): Path | null {
+  const start = net.edges[fromEdge];
+  const goal = net.edges[toEdge];
+  if (!start || !goal) return null;
+  if (fromEdge === toEdge && toS >= fromS) return { edges: [fromEdge], dist: toS - fromS };
+  const n = net.edges.length;
+  const dist = new Array<number>(n).fill(Infinity);
+  const prev = new Array<number>(n).fill(-1);
+  const done = new Array<boolean>(n).fill(false);
+  // dist[e] = metres driven when reaching the START of edge e
+  for (const o of net.nodes[start.to]?.out ?? []) dist[o] = start.len - fromS;
+  for (;;) {
+    let u = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d = dist[i] ?? Infinity;
+      if (!done[i] && d < bestD) {
+        bestD = d;
+        u = i;
+      }
+    }
+    if (u < 0) return null;
+    if (u === toEdge) break;
+    done[u] = true;
+    const ue = net.edges[u];
+    if (!ue) continue;
+    for (const o of net.nodes[ue.to]?.out ?? []) {
+      const nd = bestD + ue.len;
+      if (nd < (dist[o] ?? Infinity)) {
+        dist[o] = nd;
+        prev[o] = u;
+      }
+    }
+  }
+  const path: number[] = [];
+  for (let e = toEdge; e >= 0; e = prev[e] ?? -1) path.push(e);
+  path.push(fromEdge);
+  path.reverse();
+  return { edges: path, dist: (dist[toEdge] ?? 0) + toS };
+}

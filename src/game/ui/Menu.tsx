@@ -1,0 +1,176 @@
+import { useProgress } from "@react-three/drei";
+import { Star } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { setMuted, startAudio } from "../audio";
+import { SHIFT_STOPS, createGame, rating, startShift } from "../sim/game";
+import { type TimeOfDay, type Weather, getGame, setUi, useUi } from "../store";
+
+const BEST_KEY = "trolleybus-best-earnings";
+const KEYS: [string, string][] = [
+  ["W / S", "Power / brake (press S again once stopped to reverse)"],
+  ["A / D", "Steer"],
+  ["Q / E", "Turn signal: also sets the wire switch ahead"],
+  ["F", "Doors"],
+  ["R", "Restring the poles after a dewire"],
+  ["P", "Lower / raise the poles (battery running)"],
+  ["C", "Camera: chase, driver, poles, overhead"],
+  ["Space · H · T", "Handbrake · horn · tow to the wires"],
+];
+
+function Choice<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: readonly T[]; onPick: (v: T) => void }) {
+  return (
+    <div>
+      <div className="mb-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">{label}</div>
+      <div className="flex gap-1.5" role="group" aria-label={label}>
+        {options.map((o) => (
+          <button
+            key={o}
+            type="button"
+            aria-pressed={o === value}
+            onClick={() => onPick(o)}
+            className={`rounded-md border px-3 py-1.5 text-sm font-medium capitalize transition-colors ${o === value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-secondary text-secondary-foreground hover:bg-accent"}`}
+          >
+            {o}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const TIMES: readonly TimeOfDay[] = ["day", "sunset", "night"];
+const WEATHERS: readonly Weather[] = ["clear", "rain", "fog"];
+const QUALITIES = ["high", "low"] as const;
+
+export function Menu() {
+  const ui = useUi();
+  const { progress } = useProgress();
+  const [phase, setPhase] = useState(() => getGame().phase);
+  const [best, setBest] = useState<number | null>(null);
+  useEffect(() => {
+    const id = window.setInterval(() => setPhase(getGame().phase), 200);
+    const saved = window.localStorage.getItem(BEST_KEY);
+    if (saved) setBest(Number(saved));
+    return () => window.clearInterval(id);
+  }, []);
+  const g = getGame();
+  useEffect(() => {
+    if (phase !== "summary") return;
+    setBest((b) => {
+      const nb = b === null ? g.earnings : Math.max(b, g.earnings);
+      window.localStorage.setItem(BEST_KEY, String(nb));
+      return nb;
+    });
+  }, [phase, g]);
+
+  if (phase === "driving" && !ui.paused) return null;
+
+  const begin = () => {
+    startAudio();
+    setMuted(!ui.sound);
+    if (g.phase === "summary") {
+      // a fresh bus at the depot for the next shift
+      Object.assign(g, createGame());
+    }
+    startShift(g);
+    setPhase("driving");
+    setUi({ paused: false });
+  };
+
+  const stars = rating(g);
+  return (
+    <div className="absolute inset-0 flex items-center justify-center overflow-y-auto bg-background/70 p-4 backdrop-blur-sm">
+      <div className="my-auto w-full max-w-3xl rounded-xl border border-border bg-card p-6 shadow-2xl sm:p-8">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
+          <div>
+            <div className="text-[0.7rem] font-semibold uppercase tracking-[0.3em] text-line">NYC Transit · Route M42 Crosstown</div>
+            <h1 className="font-display text-5xl font-bold uppercase leading-none tracking-wide text-primary sm:text-6xl">Trolleybus Simulator</h1>
+          </div>
+          {best !== null && (
+            <div className="text-right">
+              <div className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Best shift</div>
+              <div className="font-mono text-xl font-semibold text-success">${best.toFixed(2)}</div>
+            </div>
+          )}
+        </div>
+
+        {phase === "summary" ? (
+          <div className="py-6">
+            <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">Shift complete</h2>
+            <div className="mt-2 flex gap-1" aria-label={`${stars} out of 5 stars`}>
+              {[1, 2, 3, 4, 5].map((i) => (
+                <Star key={i} className={`h-7 w-7 ${i <= stars ? "fill-primary text-primary" : i - 0.5 <= stars ? "fill-primary/50 text-primary" : "text-muted-foreground/40"}`} />
+              ))}
+            </div>
+            <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+              {(
+                [
+                  ["Earnings", `$${g.earnings.toFixed(2)}`],
+                  ["Passengers", String(g.carried)],
+                  ["On time", `${g.onTime}/${g.served}`],
+                  ["Perfect stops", String(g.perfect)],
+                  ["Dewires", String(g.dewires)],
+                  ["Collisions", String(g.crashes)],
+                  ["Rough rides", String(g.jolts)],
+                ] as const
+              ).map(([k, v]) => (
+                <div key={k}>
+                  <dt className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">{k}</dt>
+                  <dd className="font-mono text-2xl font-semibold">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : (
+          <div className="grid gap-6 py-6 sm:grid-cols-2">
+            <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
+              <p>
+                Drive a 40-foot electric trolleybus through the city. Your power comes down two <span className="text-foreground">collector poles</span> from the overhead wires, so stay under them.
+              </p>
+              <p>
+                Serve {SHIFT_STOPS} stops on time. Signal before a junction to throw the <span className="text-foreground">wire switch</span> your way, and take curves and switches slowly, or the poles will jump the wire.
+              </p>
+              <p>If they do, stop under the wires and restring. Off the wires the bus crawls on its battery.</p>
+            </div>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+              {KEYS.map(([k, v]) => (
+                <div key={k} className="contents">
+                  <dt className="font-mono font-semibold text-primary">{k}</dt>
+                  <dd className="text-muted-foreground">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-border pt-5">
+          <div className="flex flex-wrap gap-5">
+            <Choice label="Time of day" value={ui.time} options={TIMES} onPick={(time) => setUi({ time })} />
+            <Choice label="Weather" value={ui.weather} options={WEATHERS} onPick={(weather) => setUi({ weather })} />
+            <Choice label="Graphics" value={ui.quality} options={QUALITIES} onPick={(quality) => setUi({ quality })} />
+          </div>
+          {ui.ready ? (
+            <button
+              type="button"
+              onClick={ui.paused && phase === "driving" ? () => setUi({ paused: false }) : begin}
+              className="rounded-md bg-primary px-8 py-3 font-display text-2xl font-semibold uppercase tracking-wider text-primary-foreground shadow-lg transition-transform hover:scale-[1.03] active:scale-95"
+            >
+              {ui.paused && phase === "driving" ? "Resume" : phase === "summary" ? "New shift" : "Start shift"}
+            </button>
+          ) : (
+            <div className="w-56" role="status">
+              <div className="mb-1 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Loading the city… {Math.round(progress)}%</div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} />
+              </div>
+            </div>
+          )}
+        </div>
+        <p className="mt-5 text-[0.7rem] leading-relaxed text-muted-foreground">
+          Bus based on “New Flyer Xcelsior XN40 – Bus Simulator 17” by Villanueva-Jonatan-32621 (sketchfab.com/vj32621), licensed CC BY 4.0, repainted and fitted with trolley poles. Traffic models by Kenney (CC0).
+        </p>
+      </div>
+    </div>
+  );
+}

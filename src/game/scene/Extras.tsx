@@ -1,0 +1,284 @@
+import { useGLTF } from "@react-three/drei";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useMemo, useRef } from "react";
+import * as THREE from "three";
+
+import carGreen from "@/assets/models/car-green.glb.asset.json";
+import carPurple from "@/assets/models/car-purple.glb.asset.json";
+import carRed from "@/assets/models/car-red.glb.asset.json";
+import carYellow from "@/assets/models/car-yellow.glb.asset.json";
+
+import { poleTip } from "../sim/bus";
+import type { Stop } from "../sim/game";
+import { frameFx, getGame, getUi } from "../store";
+
+const CAR_URLS = [carRed.url, carYellow.url, carGreen.url, carPurple.url];
+const CAR_SCALE = 1.62;
+
+export function TrafficView() {
+  const a = useGLTF(CAR_URLS[0] ?? "");
+  const b = useGLTF(CAR_URLS[1] ?? "");
+  const c = useGLTF(CAR_URLS[2] ?? "");
+  const d = useGLTF(CAR_URLS[3] ?? "");
+  const cars = useMemo(() => {
+    const sources = [a.scene, b.scene, c.scene, d.scene];
+    return getGame().traffic.cars.map((car) => {
+      const src = sources[car.look % sources.length] ?? a.scene;
+      const copy = src.clone(true);
+      copy.scale.setScalar(CAR_SCALE);
+      copy.traverse((o) => {
+        o.castShadow = true;
+      });
+      return copy;
+    });
+  }, [a, b, c, d]);
+  useFrame(() => {
+    const list = getGame().traffic.cars;
+    for (let i = 0; i < cars.length; i++) {
+      const car = list[i];
+      const obj = cars[i];
+      if (!car || !obj) continue;
+      obj.position.set(car.x, 0, car.z);
+      obj.rotation.y = car.heading;
+    }
+  });
+  return (
+    <>
+      {cars.map((o, i) => (
+        <primitive key={i} object={o} />
+      ))}
+    </>
+  );
+}
+
+const SHIRTS = ["#c0392b", "#2c6fb7", "#2e8b57", "#d9a441", "#6b4fa0", "#44484f", "#d06c8a", "#e8e4da"];
+
+/** Sign posts for stops without a shelter, the marker on the stop to serve, and the people waiting there. */
+export function StopsLayer() {
+  const g = getGame();
+  const marker = useRef<THREE.Group>(null);
+  const pin = useRef<THREE.Mesh>(null);
+  const zone = useRef<THREE.Mesh>(null);
+  const MAX = 12;
+
+  const signs = useMemo(() => {
+    const root = new THREE.Group();
+    const post = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.4 });
+    const plate = new THREE.MeshStandardMaterial({ color: 0x0f4fa8, roughness: 0.5, emissive: 0x0a2a66, emissiveIntensity: 0.3 });
+    const pad = new THREE.MeshStandardMaterial({ color: 0xc9b458, roughness: 0.9 });
+    for (const st of g.stops) {
+      if (st.shelter) continue;
+      const rx = -st.dirZ;
+      const rz = st.dirX;
+      const px = st.x + rx * (st.curb + 0.7);
+      const pz = st.z + rz * (st.curb + 0.7);
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 3, 8), post);
+      p.position.set(px, 1.7, pz);
+      p.castShadow = true;
+      const s = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.6, 0.6), plate);
+      s.position.set(px, 2.9, pz);
+      s.rotation.y = Math.atan2(st.dirX, st.dirZ);
+      // tactile strip along the kerb
+      const t = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.02, 10), pad);
+      t.position.set(st.x + rx * (st.curb + 0.4), 0.215, st.z + rz * (st.curb + 0.4));
+      t.rotation.y = Math.atan2(st.dirX, st.dirZ);
+      root.add(p, s, t);
+    }
+    return root;
+  }, [g]);
+
+  const people = useMemo(() => {
+    const bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.17, 0.42, 4, 10), new THREE.MeshStandardMaterial({ roughness: 0.85 }), MAX);
+    const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.12, 12, 10), new THREE.MeshStandardMaterial({ color: 0xd9a98a, roughness: 0.7 }), MAX);
+    const legs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.1, 0.85, 8), new THREE.MeshStandardMaterial({ color: 0x23262d, roughness: 0.9 }), MAX);
+    legs.castShadow = true;
+    legs.frustumCulled = false;
+    const col = new THREE.Color();
+    for (let i = 0; i < MAX; i++) bodies.setColorAt(i, col.set(SHIRTS[i % SHIRTS.length] ?? "#888"));
+    bodies.castShadow = true;
+    bodies.frustumCulled = false;
+    heads.frustumCulled = false;
+    return { bodies, heads, legs };
+  }, []);
+  const shown = useRef({ stop: -2, count: -1 });
+  const m = useMemo(() => new THREE.Matrix4(), []);
+
+  const layout = (st: Stop | undefined, count: number) => {
+    for (let i = 0; i < MAX; i++) {
+      if (!st || i >= count) {
+        m.makeScale(0, 0, 0);
+        people.bodies.setMatrixAt(i, m);
+        people.heads.setMatrixAt(i, m);
+        people.legs.setMatrixAt(i, m);
+        continue;
+      }
+      const rx = -st.dirZ;
+      const rz = st.dirX;
+      const along = -5 + ((i * 2.3) % 9);
+      const out = st.curb + 1.0 + ((i * 7) % 3) * 0.55;
+      const x = st.x + st.dirX * along + rx * out;
+      const z = st.z + st.dirZ * along + rz * out;
+      m.makeTranslation(x, 0.2 + 0.43, z);
+      people.legs.setMatrixAt(i, m);
+      m.makeTranslation(x, 0.2 + 1.2, z);
+      people.bodies.setMatrixAt(i, m);
+      m.makeTranslation(x, 0.2 + 1.68, z);
+      people.heads.setMatrixAt(i, m);
+    }
+    people.bodies.instanceMatrix.needsUpdate = true;
+    people.heads.instanceMatrix.needsUpdate = true;
+    people.legs.instanceMatrix.needsUpdate = true;
+  };
+
+  useFrame((state) => {
+    const st = g.stops[g.activeStop];
+    const count = st ? Math.min(MAX, st.waiting) : 0;
+    if (shown.current.stop !== g.activeStop || shown.current.count !== count) {
+      shown.current = { stop: g.activeStop, count };
+      layout(st, count);
+    }
+    const grp = marker.current;
+    if (!grp) return;
+    grp.visible = !!st && g.phase === "driving";
+    if (!st) return;
+    grp.position.set(st.x, 0, st.z);
+    grp.rotation.y = Math.atan2(st.dirX, st.dirZ);
+    const t = state.clock.elapsedTime;
+    if (pin.current) {
+      pin.current.position.set(-(st.curb + 1.6), 6.2 + Math.sin(t * 2.4) * 0.35, -2);
+      pin.current.rotation.y = t * 1.5;
+    }
+    if (zone.current) {
+      zone.current.position.set(-(st.curb - 1.5), 0.06, -4);
+      const mat = zone.current.material as THREE.MeshBasicMaterial;
+      mat.opacity = g.inZone ? 0.55 : 0.22 + Math.sin(t * 3) * 0.08;
+      mat.color.set(g.inZone ? "#4ade80" : "#ffb020");
+    }
+  });
+
+  return (
+    <>
+      <primitive object={signs} />
+      <primitive object={people.bodies} />
+      <primitive object={people.heads} />
+      <primitive object={people.legs} />
+      {/* local +Z runs along the lane; the kerb is on local -X */}
+      <group ref={marker}>
+        <mesh ref={zone} rotation-x={-Math.PI / 2}>
+          <planeGeometry args={[3, 15]} />
+          <meshBasicMaterial transparent opacity={0.3} depthWrite={false} color="#ffb020" />
+        </mesh>
+        <mesh ref={pin} rotation-x={Math.PI}>
+          <coneGeometry args={[0.7, 1.6, 4]} />
+          <meshStandardMaterial color="#ffb020" emissive="#ff9500" emissiveIntensity={1.4} />
+        </mesh>
+      </group>
+    </>
+  );
+}
+
+const N_SPARKS = 140;
+const tip = { x: 0, y: 0, z: 0 };
+
+/** Arcing at the collector shoes: a shower when the poles come off, a flick at switches and on contact. */
+export function Sparks() {
+  const light = useRef<THREE.PointLight>(null);
+  const flash = useRef(0);
+  const next = useRef(0);
+  const sim = useMemo(() => ({ vel: new Float32Array(N_SPARKS * 3), life: new Float32Array(N_SPARKS) }), []);
+  const points = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(N_SPARKS * 3).fill(-999), 3));
+    const mat = new THREE.PointsMaterial({ color: 0xbfe0ff, size: 0.16, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const p = new THREE.Points(geo, mat);
+    p.frustumCulled = false;
+    return p;
+  }, []);
+
+  const emit = (count: number, power: number) => {
+    const b = getGame().bus;
+    const pos = points.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let n = 0; n < count; n++) {
+      const i = next.current;
+      next.current = (i + 1) % N_SPARKS;
+      poleTip(b, n % 2, tip);
+      pos.setXYZ(i, tip.x, tip.y, tip.z);
+      sim.vel[i * 3] = (Math.random() - 0.5) * 5 * power;
+      sim.vel[i * 3 + 1] = (Math.random() - 0.2) * 4 * power;
+      sim.vel[i * 3 + 2] = (Math.random() - 0.5) * 5 * power;
+      sim.life[i] = 0.35 + Math.random() * 0.7;
+    }
+    flash.current = Math.max(flash.current, power);
+    if (light.current) light.current.position.set(tip.x, tip.y, tip.z);
+  };
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    for (const ev of frameFx) {
+      if (ev === "dewire") emit(90, 1.6);
+      else if (ev === "contact") emit(24, 0.8);
+      else if (ev === "switch") emit(10, 0.5);
+    }
+    const pos = points.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const arr = pos.array as Float32Array;
+    for (let i = 0; i < N_SPARKS; i++) {
+      const life = sim.life[i] ?? 0;
+      if (life <= 0) continue;
+      const nl = life - dt;
+      sim.life[i] = nl;
+      if (nl <= 0) {
+        arr[i * 3 + 1] = -999;
+        continue;
+      }
+      sim.vel[i * 3 + 1] = (sim.vel[i * 3 + 1] ?? 0) - 9.8 * dt;
+      arr[i * 3] = (arr[i * 3] ?? 0) + (sim.vel[i * 3] ?? 0) * dt;
+      arr[i * 3 + 1] = (arr[i * 3 + 1] ?? 0) + (sim.vel[i * 3 + 1] ?? 0) * dt;
+      arr[i * 3 + 2] = (arr[i * 3 + 2] ?? 0) + (sim.vel[i * 3 + 2] ?? 0) * dt;
+    }
+    pos.needsUpdate = true;
+    flash.current = Math.max(0, flash.current - dt * 4);
+    if (light.current) light.current.intensity = flash.current * 600;
+  });
+
+  return (
+    <>
+      <primitive object={points} />
+      <pointLight ref={light} color="#a8d4ff" intensity={0} distance={40} decay={1.6} />
+    </>
+  );
+}
+
+const N_RAIN = 2200;
+
+export function Rain() {
+  const camera = useThree((s) => s.camera);
+  const lines = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    const arr = new Float32Array(N_RAIN * 6);
+    for (let i = 0; i < N_RAIN; i++) {
+      const x = (Math.random() - 0.5) * 70;
+      const y = Math.random() * 30;
+      const z = (Math.random() - 0.5) * 70;
+      arr.set([x, y, z, x + 0.05, y - 0.7, z], i * 6);
+    }
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
+    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xb8c8d8, transparent: true, opacity: 0.35, fog: false }));
+    l.frustumCulled = false;
+    return l;
+  }, []);
+  useFrame((_, delta) => {
+    lines.visible = getUi().weather === "rain";
+    if (!lines.visible) return;
+    const dt = Math.min(delta, 0.05);
+    const arr = (lines.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
+    for (let i = 0; i < N_RAIN; i++) {
+      let y = (arr[i * 6 + 1] ?? 0) - 26 * dt;
+      if (y < 0) y += 30;
+      arr[i * 6 + 1] = y;
+      arr[i * 6 + 4] = y - 0.7;
+    }
+    (lines.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    lines.position.set(camera.position.x, 0, camera.position.z);
+  });
+  return <primitive object={lines} />;
+}
