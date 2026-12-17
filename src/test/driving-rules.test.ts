@@ -5,6 +5,7 @@ import { DEWIRE_PENALTY, TOW_PENALTY, actionDewire, actionTow, buildWireNetwork,
 import { dewire } from "@/game/sim/bus";
 import { AVENUES, STREETS, WIRED_AVENUES, WIRED_STREETS, TILES_X, TILES_Z, TILE_W, TILE_H, BOUNDS, tileX, tileZ } from "@/game/sim/world";
 import { KERB_MARGIN } from "@/game/sim/network";
+import { NAMED_AVENUES, NAMED_STREETS } from "@/game/sim/streets";
 
 const net = buildWireNetwork();
 const DT = 1 / 60;
@@ -251,5 +252,31 @@ describe("bus lines", () => {
     startShift(g);
     expect(g.activeStop).toBe(line.tripEnd[0] + 1);
     expect(g.tripEnd).toBe(line.stops.length - 1);
+  });
+});
+
+describe("street names", () => {
+  it("give every road its own name", () => {
+    const names = [...NAMED_AVENUES, ...NAMED_STREETS].map((r) => r.name);
+    expect(names.every((n) => n.length > 0)).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
+  });
+  it("name each stop after the road it is on and the nearest cross street", () => {
+    for (const line of createGame(0).lines) {
+      line.stops.forEach((st, i) => {
+        const [on = "", cross = ""] = st.name.split(" & ");
+        const alongAvenue = Math.abs(st.dirZ) > Math.abs(st.dirX);
+        const own = (alongAvenue ? NAMED_AVENUES : NAMED_STREETS).find((r) => r.name === on);
+        const crossing = (alongAvenue ? NAMED_STREETS : NAMED_AVENUES).find((r) => r.name === cross);
+        if (!own || !crossing) throw new Error(`stop "${st.name}" is not named after two roads`);
+        // the bus stands on the first road, and no other cross street is nearer than the second
+        expect(Math.abs(own.c - (alongAvenue ? st.x : st.z))).toBeLessThan(own.w / 2);
+        const at = alongAvenue ? st.z : st.x;
+        const nearest = Math.min(...(alongAvenue ? NAMED_STREETS : NAMED_AVENUES).map((r) => Math.abs(r.c - at)));
+        expect(Math.abs(crossing.c - at)).toBeCloseTo(nearest);
+        // two stops in a row are never announced with the same name
+        expect(line.stops[i + 1]?.name).not.toBe(st.name);
+      });
+    }
   });
 });

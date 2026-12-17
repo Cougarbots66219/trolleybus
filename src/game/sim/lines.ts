@@ -1,6 +1,7 @@
 // The trolleybus lines: fixed routes across the city with their stops in order, like a real timetable.
 // Pure TypeScript: no React, no three.js.
 import { type Edge, type Kind, type Network, type Pt, type Sample, pointAt } from "./network";
+import { crossStreets } from "./streets";
 import { SHELTERS, WIRED_AVENUES, WIRED_STREETS } from "./world";
 
 export interface Stop {
@@ -26,7 +27,7 @@ export interface Stop {
 export interface LineDef {
   id: string;
   name: string;
-  /** [home terminal, far terminal] */
+  /** [home terminal, far terminal]: the names of the stops where the two trips end */
   termini: [string, string];
   /** junctions where the line turns, as [wired avenue, wired street] numbers; the route closes back on the first */
   corners: [number, number][];
@@ -37,11 +38,10 @@ export interface LineDef {
 /** Spread the original line shapes over the whole wired grid as the city grows. */
 const avenueIndex = (i: number) => Math.round(i * (WIRED_AVENUES.length - 1) / 6);
 const streetIndex = (i: number) => Math.round(i * (WIRED_STREETS.length - 1) / 2);
-export const LINE_DEFS: LineDef[] = ([
+const LINE_SHAPES: Omit<LineDef, "termini">[] = ([
   {
     id: "1",
     name: "Crosstown",
-    termini: ["West Portal", "East River"],
     corners: [
       [0, 1],
       [2, 1],
@@ -57,7 +57,6 @@ export const LINE_DEFS: LineDef[] = ([
   {
     id: "2",
     name: "Midtown",
-    termini: ["Civic Center", "Harbor Front"],
     corners: [
       [3, 0],
       [3, 1],
@@ -71,7 +70,6 @@ export const LINE_DEFS: LineDef[] = ([
   {
     id: "3",
     name: "West Side",
-    termini: ["Sunset Heights", "Park Gate"],
     corners: [
       [0, 0],
       [2, 0],
@@ -82,7 +80,7 @@ export const LINE_DEFS: LineDef[] = ([
     ],
     half: 3,
   },
-] satisfies LineDef[]).map((def) => ({ ...def, corners: def.corners.map(([a, s]): [number, number] => [avenueIndex(a), streetIndex(s)]) }));
+] satisfies Omit<LineDef, "termini">[]).map((def) => ({ ...def, corners: def.corners.map(([a, s]): [number, number] => [avenueIndex(a), streetIndex(s)]) }));
 
 export interface Line {
   def: LineDef;
@@ -95,55 +93,6 @@ export interface Line {
   tripEnd: [number, number];
 }
 
-const NAMES = [
-  "Harbor St",
-  "Fulton Plaza",
-  "Canal & 2nd",
-  "Union Market",
-  "City Hall",
-  "Grand Concourse",
-  "Bowery Yard",
-  "Liberty Sq",
-  "Pier 17",
-  "Midtown Exchange",
-  "Highline West",
-  "Chelsea Works",
-  "Broad St",
-  "Tompkins Pk",
-  "Delancey",
-  "Astor Pl",
-  "Lenox Av",
-  "Orchard St",
-  "Riverside Dr",
-  "Bridge Approach",
-  "Mercer St",
-  "Garment Row",
-  "Cathedral Pkwy",
-  "Museum Mile",
-  "Flatiron",
-  "Stuyvesant",
-  "Hudson Yards",
-  "Battery Pl",
-  "Madison Sq",
-  "Carnegie Hill",
-  "Greenpoint",
-  "Vinegar Hill",
-  "Navy Yard",
-  "Cooper Sq",
-  "Printing House",
-  "Seaport",
-  "Gramercy",
-  "Columbus Circle",
-  "Bryant Pk",
-  "Varick St",
-  "Opera House",
-  "Ferry Slip",
-  "Coliseum",
-  "Old Customs",
-  "Market Hall",
-  "Clocktower",
-];
-
 const tmp: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 
 function headingBetween(a: Pt, b: Pt): number {
@@ -153,7 +102,7 @@ function headingBetween(a: Pt, b: Pt): number {
 }
 
 /** One round trip of a line as a list of edges, with the number of the last corner passed before each. */
-function walk(net: Network, def: LineDef): { path: number[]; legs: number[] } {
+function walk(net: Network, def: Omit<LineDef, "termini">): { path: number[]; legs: number[] } {
   const corners: Pt[] = def.corners.map(([a, s]) => ({ x: WIRED_AVENUES[a] ?? 0, z: WIRED_STREETS[s] ?? 0 }));
   const n = corners.length;
   const corner = (k: number): Pt => corners[((k % n) + n) % n] ?? { x: 0, z: 0 };
@@ -214,9 +163,8 @@ function laneStops(e: Edge): { s: number; shelter: boolean }[] {
 
 export function buildLines(net: Network): { lines: Line[]; allStops: Stop[] } {
   const lines: Line[] = [];
-  const names = new Map<string, string>();
-  for (const def of LINE_DEFS) {
-    const { path, legs } = walk(net, def);
+  for (const shape of LINE_SHAPES) {
+    const { path, legs } = walk(net, shape);
     const stops: Stop[] = [];
     path.forEach((id, i) => {
       const e = net.edges[id];
@@ -226,7 +174,8 @@ export function buildLines(net: Network): { lines: Line[]; allStops: Stop[] } {
         stops.push({
           id: stops.length,
           key: `${id}:${Math.round(st.s)}`,
-          name: "",
+          // a stop is called after the road it is on and the nearest road crossing it
+          name: crossStreets(tmp.x, tmp.z, e.heading % 2 === 0),
           x: tmp.x,
           z: tmp.z,
           dirX: tmp.tx,
@@ -236,41 +185,28 @@ export function buildLines(net: Network): { lines: Line[]; allStops: Stop[] } {
           s: st.s,
           shelter: st.shelter,
           waiting: 0,
-          trip: (legs[i] ?? 0) >= def.half ? 1 : 0,
+          trip: (legs[i] ?? 0) >= shape.half ? 1 : 0,
           terminal: false,
         });
       }
     });
     const far = stops.reduce((last, s, i) => (s.trip === 0 ? i : last), -1);
     const home = stops.length - 1;
-    for (const [i, name] of [
-      [far, def.termini[1]],
-      [home, def.termini[0]],
-    ] as const) {
+    for (const i of [far, home]) {
       const st = stops[i];
-      if (!st) continue;
-      st.terminal = true;
-      if (!names.has(st.key)) names.set(st.key, name);
+      if (st) st.terminal = true;
     }
+    const def: LineDef = { ...shape, termini: [stops[home]?.name ?? "", stops[far]?.name ?? ""] };
     lines.push({ def, path, index: new Map(path.map((id, i) => [id, i])), stops, tripEnd: [far, home] });
   }
-  // every other stop takes the next name on the list; a stop shared by two lines has one name
+  // a kerb-side stop shared by two lines is listed once
   const allStops: Stop[] = [];
   const seen = new Set<string>();
-  let used = 0;
   for (const line of lines) {
     for (const st of line.stops) {
-      let name = names.get(st.key);
-      if (!name) {
-        name = NAMES[used] ?? `${NAMES[used % NAMES.length] ?? "Stop"} ${Math.floor(used / NAMES.length) + 1}`;
-        used++;
-        names.set(st.key, name);
-      }
-      st.name = name;
-      if (!seen.has(st.key)) {
-        seen.add(st.key);
-        allStops.push(st);
-      }
+      if (seen.has(st.key)) continue;
+      seen.add(st.key);
+      allStops.push(st);
     }
   }
   return { lines, allStops };
