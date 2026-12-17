@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { ORIGIN_AHEAD } from "../sim/bus";
 import { LAMPS } from "../sim/world";
 import { type TimeOfDay, type Weather, getGame, useUi } from "../store";
+import { viewRange } from "../view";
 
 interface Look {
   sky: string;
@@ -59,7 +60,7 @@ const LOOKS: Record<TimeOfDay, Look> = {
   },
 };
 
-const FOG_RANGE: Record<Weather, [number, number]> = { clear: [160, 1100], rain: [60, 520], fog: [18, 190] };
+const FOG_NEAR: Record<Weather, number> = { clear: 160, rain: 60, fog: 18 };
 
 export function Atmosphere() {
   const { time, weather, quality } = useUi();
@@ -77,10 +78,10 @@ export function Atmosphere() {
   }, [look, weather, time]);
 
   useEffect(() => {
-    scene.fog = new THREE.Fog(fogColor, ...FOG_RANGE[weather]);
+    scene.fog = new THREE.Fog(fogColor, FOG_NEAR[weather], viewRange(weather, quality));
     scene.environmentIntensity = look.env * (weather === "clear" ? 1 : 0.8);
     gl.toneMappingExposure = look.exposure;
-  }, [scene, gl, look, weather, fogColor]);
+  }, [scene, gl, look, weather, quality, fogColor]);
 
   // the shadow box rides along with the bus
   useFrame(() => {

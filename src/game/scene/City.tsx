@@ -1,23 +1,30 @@
 import { useGLTF } from "@react-three/drei";
-import { useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import cityModel from "@/assets/models/city.glb.asset.json";
 
-import { MIRROR_X, MIRROR_Z } from "../sim/world";
-import { setUi } from "../store";
+import { TILES_X, TILES_Z, TILE_H, TILE_W } from "../sim/world";
+import { setUi, useUi } from "../store";
+import { viewRange } from "../view";
 
 useGLTF.preload(cityModel.url);
 
-/** One quarter of the city: a copy of the model, flipped as asked, whose materials are cut off at both mirror lines. */
-function makeQuarter(source: THREE.Object3D, flipX: boolean, flipZ: boolean, aniso: number): THREE.Object3D {
+/**
+ * One tile of the city: a copy of the model, mirrored in odd columns and rows, whose materials are
+ * cut off at the seams it shares with its neighbours. The outer sides of the city stay uncut, so the
+ * model's own surroundings (the river and its bridge) show around the edge.
+ */
+function makeTile(source: THREE.Object3D, ix: number, iz: number, aniso: number): THREE.Object3D {
   const copy = source.clone(true);
-  // the original keeps x > MIRROR_X and z < MIRROR_Z; each mirror image keeps the other side
-  const planes = [
-    flipX ? new THREE.Plane(new THREE.Vector3(-1, 0, 0), MIRROR_X) : new THREE.Plane(new THREE.Vector3(1, 0, 0), -MIRROR_X),
-    flipZ ? new THREE.Plane(new THREE.Vector3(0, 0, 1), -MIRROR_Z) : new THREE.Plane(new THREE.Vector3(0, 0, -1), MIRROR_Z),
-  ];
+  const cx = ix * TILE_W;
+  const cz = iz * TILE_H;
+  const planes: THREE.Plane[] = [];
+  if (ix !== TILES_X[0]) planes.push(new THREE.Plane(new THREE.Vector3(1, 0, 0), -(cx - TILE_W / 2)));
+  if (ix !== TILES_X[TILES_X.length - 1]) planes.push(new THREE.Plane(new THREE.Vector3(-1, 0, 0), cx + TILE_W / 2));
+  if (iz !== TILES_Z[0]) planes.push(new THREE.Plane(new THREE.Vector3(0, 0, 1), -(cz - TILE_H / 2)));
+  if (iz !== TILES_Z[TILES_Z.length - 1]) planes.push(new THREE.Plane(new THREE.Vector3(0, 0, -1), cz + TILE_H / 2));
   const cache = new Map<THREE.Material, THREE.Material>();
   const cut = (m: THREE.Material) => {
     let c = cache.get(m);
@@ -37,32 +44,56 @@ function makeQuarter(source: THREE.Object3D, flipX: boolean, flipZ: boolean, ani
     mesh.castShadow = true;
     mesh.receiveShadow = true;
   });
-  if (flipX) {
-    copy.scale.x = -1;
-    copy.position.x = 2 * MIRROR_X;
-  }
-  if (flipZ) {
-    copy.scale.z = -1;
-    copy.position.z = 2 * MIRROR_Z;
-  }
+  copy.scale.set(ix % 2 !== 0 ? -1 : 1, 1, iz % 2 !== 0 ? -1 : 1);
+  copy.position.set(cx, 0, cz);
   copy.updateMatrixWorld(true);
   return copy;
+}
+
+interface Part {
+  mesh: THREE.Mesh;
+  centre: THREE.Vector3;
+  radius: number;
 }
 
 export function City() {
   const { scene } = useGLTF(cityModel.url);
   const gl = useThree((s) => s.gl);
-  const halves = useMemo(() => {
+  const { weather, quality } = useUi();
+  const { tiles, parts } = useMemo(() => {
     const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
-    return [false, true].flatMap((fx) => [false, true].map((fz) => makeQuarter(scene, fx, fz, aniso)));
+    const tiles = TILES_X.flatMap((ix) => TILES_Z.map((iz) => makeTile(scene, ix, iz, aniso)));
+    // every block of every tile, with its place in the world, so far-away blocks can be skipped
+    const parts: Part[] = [];
+    for (const t of tiles) {
+      t.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+        const s = mesh.geometry.boundingSphere;
+        if (!s) return;
+        const scale = mesh.matrixWorld.getMaxScaleOnAxis();
+        parts.push({ mesh, centre: s.center.clone().applyMatrix4(mesh.matrixWorld), radius: s.radius * scale });
+      });
+    }
+    return { tiles, parts };
   }, [scene, gl]);
   useEffect(() => {
     gl.localClippingEnabled = true;
     setUi({ ready: true });
   }, [gl]);
+  // blocks beyond the fog are not drawn: the city is far bigger than what can be seen at once
+  useFrame(({ camera }) => {
+    const range = viewRange(weather, quality) + 20;
+    const p = camera.position;
+    for (const part of parts) {
+      const reach = range + part.radius;
+      part.mesh.visible = part.centre.distanceToSquared(p) < reach * reach;
+    }
+  });
   return (
     <>
-      {halves.map((h, i) => (
+      {tiles.map((h, i) => (
         <primitive key={i} object={h} />
       ))}
     </>

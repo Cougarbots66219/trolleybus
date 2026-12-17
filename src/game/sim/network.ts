@@ -23,6 +23,8 @@ export interface Edge {
   junction: number;
   /** distance from the lane centre to the kerb on the right */
   curb: number;
+  /** on a corner: the middle of each short curve piece that joins two straight pieces of wire */
+  joints: Sample[];
 }
 
 export interface NetNode {
@@ -75,6 +77,9 @@ function finish(e: Omit<Edge, "cum" | "len">): Edge {
 export const RIGHT_TURN_RADIUS = 10;
 export const LEFT_TURN_RADIUS = 17;
 
+/** Radius of the short curve pieces that join the straight pieces of a corner wire. */
+export const CURVE_PIECE_RADIUS = 3.5;
+
 /** Wires keep at least this far out from the kerb corner they turn around. */
 export const KERB_MARGIN = 1;
 
@@ -114,8 +119,9 @@ export function buildNetwork(
     heading: number,
     junction: number,
     curb: number,
+    joints: Sample[] = [],
   ) => {
-    const e = finish({ id: edges.length, from: from.id, to: to.id, kind, pts, heading, junction, curb });
+    const e = finish({ id: edges.length, from: from.id, to: to.id, kind, pts, heading, junction, curb, joints });
     edges.push(e);
     from.out.push(e.id);
     to.inn.push(e.id);
@@ -166,6 +172,7 @@ export function buildNetwork(
           if (!b) continue;
           const kind: Kind = k === 0 ? "straight" : k === 1 ? "left" : "right";
           let pts: Pt[];
+          const joints: Sample[] = [];
           if (k === 0) {
             pts = [
               { x: a.x, z: a.z },
@@ -187,26 +194,53 @@ export function buildNetwork(
               const roadOut = hin % 2 === 0 ? st : av;
               r = Math.min(r, kerbClearRadius(roadIn.w / 2 - laneOff(roadIn.w), roadOut.w / 2 - laneOff(roadOut.w)));
             }
-            // straight in, a quarter circle of radius r, straight out
-            const t1 = { x: cx - din.x * r, z: cz - din.z * r };
-            const t2 = { x: cx + dout.x * r, z: cz + dout.z * r };
-            const K = 0.5523;
-            const p1 = { x: t1.x + (cx - t1.x) * K, z: t1.z + (cz - t1.z) * K };
-            const p2 = { x: t2.x + (cx - t2.x) * K, z: t2.z + (cz - t2.z) * K };
-            pts = [{ x: a.x, z: a.z }];
-            const N = 18;
-            for (let s = 0; s <= N; s++) {
-              const t = s / N;
-              const u = 1 - t;
-              pts.push({
-                x: u * u * u * t1.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * t2.x,
-                z: u * u * u * t1.z + 3 * u * u * t * p1.z + 3 * u * t * t * p2.z + t * t * t * t2.z,
+            // Like the overhead in San Francisco, a corner is not one smooth bend: it is straight
+            // pieces of wire joined by short curve pieces. The straight pieces are tangent to the
+            // quarter circle of radius r, so the wire never comes closer to the kerb than that circle.
+            const M = r >= 13 ? 4 : 3;
+            const bend = Math.PI / (2 * M);
+            const R = r / Math.cos(bend / 2);
+            const ox = cx - din.x * r + dout.x * r;
+            const oz = cz - din.z * r + dout.z * r;
+            const raw: Pt[] = [{ x: a.x, z: a.z }];
+            for (let i = 0; i < M; i++) {
+              const th = (i + 0.5) * bend;
+              raw.push({
+                x: ox + R * (-dout.x * Math.cos(th) + din.x * Math.sin(th)),
+                z: oz + R * (-dout.z * Math.cos(th) + din.z * Math.sin(th)),
               });
+            }
+            raw.push({ x: b.x, z: b.z });
+            pts = [{ x: a.x, z: a.z }];
+            for (let i = 1; i < raw.length - 1; i++) {
+              const p = raw[i - 1];
+              const v = raw[i];
+              const n = raw[i + 1];
+              if (!p || !v || !n) continue;
+              const lu = Math.hypot(v.x - p.x, v.z - p.z) || 1;
+              const lw = Math.hypot(n.x - v.x, n.z - v.z) || 1;
+              const ux = (v.x - p.x) / lu;
+              const uz = (v.z - p.z) / lu;
+              const wx = (n.x - v.x) / lw;
+              const wz = (n.z - v.z) / lw;
+              const tl = Math.min(CURVE_PIECE_RADIUS * Math.tan(bend / 2), 0.45 * lu, 0.45 * lw);
+              const sx = v.x - ux * tl;
+              const sz = v.z - uz * tl;
+              const ex = v.x + wx * tl;
+              const ez = v.z + wz * tl;
+              const STEPS = 4;
+              for (let k2 = 0; k2 <= STEPS; k2++) {
+                const t = k2 / STEPS;
+                const u = 1 - t;
+                pts.push({ x: u * u * sx + 2 * u * t * v.x + t * t * ex, z: u * u * sz + 2 * u * t * v.z + t * t * ez });
+              }
+              const tl2 = Math.hypot(ux + wx, uz + wz) || 1;
+              joints.push({ x: 0.25 * sx + 0.5 * v.x + 0.25 * ex, z: 0.25 * sz + 0.5 * v.z + 0.25 * ez, tx: (ux + wx) / tl2, tz: (uz + wz) / tl2 });
             }
             pts.push({ x: b.x, z: b.z });
             pts = pts.filter((q, i) => i === 0 || Math.hypot(q.x - (pts[i - 1]?.x ?? 0), q.z - (pts[i - 1]?.z ?? 0)) > 1e-4);
           }
-          addEdge(a, b, kind, pts, hin, jid, 0);
+          addEdge(a, b, kind, pts, hin, jid, 0, joints);
         }
       }
     }

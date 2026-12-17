@@ -2,15 +2,16 @@ import { useMemo } from "react";
 import * as THREE from "three";
 
 import { POLE_SPACING, WIRE_HEIGHT } from "../sim/bus";
-import { type Edge, type Network, type Sample, pointAt } from "../sim/network";
+import { type Network, type Sample, pointAt } from "../sim/network";
 import { AVENUES, STREETS, type RoadSpec } from "../sim/world";
 
 const WIRE_R = 0.02;
-const CABLE_R = 0.013;
-const POLE_H = 7.7;
+const CABLE_R = 0.02;
+const POLE_H = 7.5;
 /** Height where span cables are tied to the poles, and where they carry the wire hangers. */
-const TIE_Y = POLE_H - 0.3;
 const HANG_Y = WIRE_HEIGHT + 0.32;
+// spans run nearly level across the street, only a little above the wires they carry
+const TIE_Y = HANG_Y + 0.85;
 /** Poles stand this far behind the kerb. */
 const POLE_BACK = 0.75;
 
@@ -72,6 +73,21 @@ interface Suspension {
   /** cables as polylines */
   cables: V3[][];
   hangers: Hanger[];
+  /** strain insulators set into the cables next to the wires */
+  insulators: { p: V3; yaw: number }[];
+  /** the short curve pieces that join the straight pieces of wire on a corner */
+  curvePieces: { x: number; z: number; yaw: number }[];
+}
+
+/** Points of a slack cable from a to b (a left out), drooping by `sag` in the middle. */
+function slack(a: V3, b: V3, sag: number): V3[] {
+  const out: V3[] = [];
+  const N = 5;
+  for (let i = 1; i <= N; i++) {
+    const t = i / N;
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t]);
+  }
+  return out;
 }
 
 const nearestRoad = (roads: RoadSpec[], c: number): RoadSpec | undefined =>
@@ -81,15 +97,33 @@ const nearestRoad = (roads: RoadSpec[], c: number): RoadSpec | undefined =>
 function addSpan(out: Suspension, alongX: boolean, fixed: number, centre: number, reach: number, us: number[]) {
   const at = (u: number, y: number): V3 => (alongX ? [centre + u, y, fixed] : [fixed, y, centre + u]);
   const sorted = [...us].sort((a, b) => a - b);
-  out.cables.push([at(-reach, TIE_Y), ...sorted.map((u) => at(u, HANG_Y)), at(reach, TIE_Y)]);
+  const marks: V3[] = [at(-reach, TIE_Y), ...sorted.map((u) => at(u, HANG_Y)), at(reach, TIE_Y)];
+  const line: V3[] = [marks[0] ?? at(-reach, TIE_Y)];
+  for (let i = 1; i < marks.length; i++) {
+    const a = marks[i - 1];
+    const b = marks[i];
+    if (!a || !b) continue;
+    const gap = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    if (gap > 1.5) line.push(...slack(a, b, Math.min(0.3, gap * 0.03)));
+    else line.push(b);
+  }
+  out.cables.push(line);
+  const yaw = alongX ? 0 : Math.PI / 2;
   for (const u of sorted) {
     const p = at(u, 0);
-    out.hangers.push({ x: p[0], z: p[2], yaw: alongX ? 0 : Math.PI / 2 });
+    out.hangers.push({ x: p[0], z: p[2], yaw });
+  }
+  const lo = sorted[0];
+  const hi = sorted[sorted.length - 1];
+  if (lo !== undefined && hi !== undefined) {
+    for (const u of [lo - 0.9, hi + 0.9]) {
+      if (Math.abs(u) < reach - 0.6) out.insulators.push({ p: at(u, HANG_Y + 0.07), yaw });
+    }
   }
 }
 
 function buildSuspension(net: Network): Suspension {
-  const out: Suspension = { poles: [], cables: [], hangers: [] };
+  const out: Suspension = { poles: [], cables: [], hangers: [], insulators: [], curvePieces: [] };
   const s: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 
   // spans along the blocks, every ~30 m, skipping the mouths of side streets
@@ -145,7 +179,12 @@ function buildSuspension(net: Network): Suspension {
     // pull-offs hold each curve out towards the corner pole on the outside of the bend
     for (const e of inside) {
       if (e.kind === "straight") continue;
-      for (const sample of curvePoints(e)) {
+      for (const sample of e.joints) {
+        const nx = -sample.tz;
+        const nz = sample.tx;
+        for (const side of [-1, 1]) {
+          out.curvePieces.push({ x: sample.x + nx * side * POLE_SPACING, z: sample.z + nz * side * POLE_SPACING, yaw: Math.atan2(sample.tx, sample.tz) });
+        }
         const outX = (e.kind === "left" ? -1 : 1) * sample.tz;
         const outZ = (e.kind === "left" ? 1 : -1) * sample.tx;
         let best = corners[0];
@@ -159,46 +198,17 @@ function buildSuspension(net: Network): Suspension {
           }
         }
         if (!best) continue;
-        out.cables.push([
-          [sample.x, HANG_Y - 0.12, sample.z],
-          [best.x, TIE_Y, best.z],
-        ]);
+        const from: V3 = [sample.x, HANG_Y - 0.12, sample.z];
+        const to: V3 = [best.x, TIE_Y, best.z];
+        const run = Math.hypot(best.x - sample.x, best.z - sample.z) || 1;
+        out.cables.push([from, ...slack(from, to, Math.min(0.35, run * 0.025))]);
+        const yaw = Math.atan2(-(best.z - sample.z), best.x - sample.x);
+        const f = Math.min(0.4, 1.1 / run);
+        out.insulators.push({ p: [sample.x + (best.x - sample.x) * f, HANG_Y - 0.1 + (TIE_Y - HANG_Y) * f, sample.z + (best.z - sample.z) * f], yaw });
         out.hangers.push({ x: sample.x, z: sample.z, yaw: Math.atan2(-(best.z - sample.z), best.x - sample.x) });
       }
     }
   });
-  return out;
-}
-
-/** Points spread along the bent part of a corner edge. */
-function curvePoints(e: Edge): Sample[] {
-  const first = e.pts[0];
-  const second = e.pts[1];
-  if (!first || !second) return [];
-  const probe: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
-  const t0 = pointAt(e, 0.01, { ...probe });
-  const t1 = pointAt(e, e.len - 0.01, { ...probe });
-  let from = 0;
-  let to = e.len;
-  const STEP = 0.25;
-  for (let d = 0; d < e.len; d += STEP) {
-    pointAt(e, d, probe);
-    if (probe.tx * t0.tx + probe.tz * t0.tz < 0.999) {
-      from = d;
-      break;
-    }
-  }
-  for (let d = e.len; d > from; d -= STEP) {
-    pointAt(e, d, probe);
-    if (probe.tx * t1.tx + probe.tz * t1.tz < 0.999) {
-      to = d;
-      break;
-    }
-  }
-  const arc = to - from;
-  const n = Math.max(1, Math.round(arc / 7));
-  const out: Sample[] = [];
-  for (let i = 0; i < n; i++) out.push(pointAt(e, from + ((i + 0.5) / n) * arc, { ...probe }));
   return out;
 }
 
@@ -242,7 +252,7 @@ function buildCableGeometry(cables: V3[][]): THREE.BufferGeometry {
 }
 
 export function Wires({ net }: { net: Network }) {
-  const { wires, poles, cables, hangers } = useMemo(() => {
+  const { wires, poles, cables, hangers, insulators, curvePieces } = useMemo(() => {
     const sus = buildSuspension(net);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x3d4a45, metalness: 0.6, roughness: 0.5 });
     const polesMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.17, POLE_H, 8), poleMat, sus.poles.length);
@@ -264,8 +274,29 @@ export function Wires({ net }: { net: Network }) {
       m.compose(new THREE.Vector3(h.x, WIRE_HEIGHT + 0.17, h.z), q, one);
       hangMesh.setMatrixAt(i, m);
     });
+    const insMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 0.28, 8).rotateZ(Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0x6b3f2a, roughness: 0.35 }),
+      sus.insulators.length,
+    );
+    sus.insulators.forEach((n, i) => {
+      q.setFromAxisAngle(up, n.yaw);
+      m.compose(new THREE.Vector3(n.p[0], n.p[1], n.p[2]), q, one);
+      insMesh.setMatrixAt(i, m);
+    });
+    // curve pieces: chunky bronze runners clamped under the wire where two straight pieces meet
+    const pieceMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.07, 0.1, 2),
+      new THREE.MeshStandardMaterial({ color: 0x7a5a2e, metalness: 0.8, roughness: 0.4 }),
+      sus.curvePieces.length,
+    );
+    sus.curvePieces.forEach((c, i) => {
+      q.setFromAxisAngle(up, c.yaw);
+      m.compose(new THREE.Vector3(c.x, WIRE_HEIGHT + 0.06, c.z), q, one);
+      pieceMesh.setMatrixAt(i, m);
+    });
     polesMesh.castShadow = true;
-    for (const im of [polesMesh, hangMesh]) {
+    for (const im of [polesMesh, hangMesh, insMesh, pieceMesh]) {
       im.instanceMatrix.needsUpdate = true;
       im.frustumCulled = false;
     }
@@ -279,7 +310,7 @@ export function Wires({ net }: { net: Network }) {
       new THREE.MeshStandardMaterial({ color: 0x59615f, metalness: 0.8, roughness: 0.4 }),
     );
     cableMesh.frustumCulled = false;
-    return { wires: wireMesh, poles: polesMesh, cables: cableMesh, hangers: hangMesh };
+    return { wires: wireMesh, poles: polesMesh, cables: cableMesh, hangers: hangMesh, insulators: insMesh, curvePieces: pieceMesh };
   }, [net]);
   return (
     <>
@@ -287,6 +318,8 @@ export function Wires({ net }: { net: Network }) {
       <primitive object={cables} />
       <primitive object={poles} />
       <primitive object={hangers} />
+      <primitive object={insulators} />
+      <primitive object={curvePieces} />
     </>
   );
 }

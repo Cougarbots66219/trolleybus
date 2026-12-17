@@ -37,6 +37,42 @@ export function createTraffic(net: Network, count: number): Traffic {
   return { net, cars, locks: net.junctions.map(() => ({ h: -1, n: 0 })) };
 }
 
+const FAR = 430;
+const SPAWN_MIN = 170;
+const SPAWN_MAX = 360;
+
+/**
+ * The city is far bigger than the traffic: cars that have fallen far behind the bus are moved to a
+ * lane a few blocks from it, out of close view, so there is always traffic around.
+ */
+export function recycleTraffic(t: Traffic, bx: number, bz: number) {
+  const { net, cars } = t;
+  const far = cars.filter((c) => Math.hypot(c.x - bx, c.z - bz) > FAR && net.edges[c.edge]?.kind === "lane");
+  if (far.length === 0) return;
+  const near = net.edges.filter((e) => {
+    if (e.kind !== "lane" || e.len < 30) return false;
+    pointAt(e, e.len / 2, tmp);
+    const d = Math.hypot(tmp.x - bx, tmp.z - bz);
+    return d > SPAWN_MIN && d < SPAWN_MAX;
+  });
+  if (near.length === 0) return;
+  for (const c of far) {
+    const e = near[Math.floor(Math.random() * near.length)];
+    if (!e) continue;
+    const s = 8 + Math.random() * (e.len - 20);
+    pointAt(e, s, tmp);
+    if (Math.hypot(tmp.x - bx, tmp.z - bz) < SPAWN_MIN - 30) continue;
+    if (cars.some((o) => o !== c && o.edge === e.id && Math.abs(o.s - s) < 14)) continue;
+    c.edge = e.id;
+    c.s = s;
+    c.v = CRUISE * 0.6;
+    c.next = -1;
+    c.x = tmp.x;
+    c.z = tmp.z;
+    c.heading = Math.atan2(tmp.tx, tmp.tz);
+  }
+}
+
 export function stepTraffic(t: Traffic, dt: number, busPts: readonly { x: number; z: number }[]) {
   const { net, cars, locks } = t;
   for (const c of cars) {

@@ -66,7 +66,7 @@ export function StopsLayer() {
     const post = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.4 });
     const plate = new THREE.MeshStandardMaterial({ color: 0x0f4fa8, roughness: 0.5, emissive: 0x0a2a66, emissiveIntensity: 0.3 });
     const pad = new THREE.MeshStandardMaterial({ color: 0xc9b458, roughness: 0.9 });
-    for (const st of g.stops) {
+    for (const st of g.allStops) {
       if (st.shelter) continue;
       const rx = -st.dirZ;
       const rz = st.dirX;

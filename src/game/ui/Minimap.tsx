@@ -4,7 +4,7 @@ import { ORIGIN_AHEAD } from "../sim/bus";
 import { AVENUES, BOUNDS, STREETS } from "../sim/world";
 import { getGame } from "../store";
 
-const W = 200;
+const W = 240;
 const SCALE = W / (BOUNDS.maxX - BOUNDS.minX);
 const H = Math.round((BOUNDS.maxZ - BOUNDS.minZ) * SCALE);
 
@@ -42,13 +42,15 @@ export function Minimap() {
         }
         ctx.stroke();
       };
-      stroke(g.net.edges.map((e) => e.id), col("--line"), 0.8);
+      stroke(g.net.edges.map((e) => e.id), col("--muted-foreground"), 0.6);
+      // the line being driven stands out from the rest of the wires
+      stroke(g.lines[g.line]?.path ?? [], col("--line"), 1.6);
       if (g.nav.path) stroke(g.nav.path.edges, col("--primary"), 2.2);
       for (const st of g.stops) {
         const active = st.id === g.activeStop;
         ctx.fillStyle = active ? col("--primary") : col("--muted-foreground");
         ctx.beginPath();
-        ctx.arc(X(st.x), Z(st.z), active ? 4.5 : 2, 0, Math.PI * 2);
+        ctx.arc(X(st.x), Z(st.z), active ? 4.5 : st.terminal ? 3 : 1.8, 0, Math.PI * 2);
         ctx.fill();
         if (active) {
           ctx.strokeStyle = col("--foreground");

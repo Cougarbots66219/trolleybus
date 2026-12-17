@@ -3,7 +3,7 @@ import { Star } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { setMuted, startAudio } from "../audio";
-import { SHIFT_STOPS, createGame, rating, startShift } from "../sim/game";
+import { createGame, destination, rating, startShift, turnBack } from "../sim/game";
 import { type TimeOfDay, type Weather, getGame, setUi, useUi } from "../store";
 
 const BEST_KEY = "trolleybus-best-earnings";
@@ -49,6 +49,7 @@ export function Menu() {
   const { progress } = useProgress();
   const [phase, setPhase] = useState(() => getGame().phase);
   const [best, setBest] = useState<number | null>(null);
+  const [, setLineShown] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => setPhase(getGame().phase), 200);
     const saved = window.localStorage.getItem(BEST_KEY);
@@ -70,22 +71,31 @@ export function Menu() {
   const begin = () => {
     startAudio();
     setMuted(!ui.sound);
-    if (g.phase === "summary") {
-      // a fresh bus at the depot for the next shift
-      Object.assign(g, createGame());
-    }
+    // after a trip the bus stays at the terminal and drives the line the other way
+    if (g.phase === "summary") turnBack(g);
     startShift(g);
     setPhase("driving");
     setUi({ paused: false });
   };
 
+  const line = g.lines[g.line];
+  const lineNames = g.lines.map((l) => `${l.def.id} ${l.def.name}`);
+  const pickLine = (name: string) => {
+    const i = lineNames.indexOf(name);
+    if (i < 0 || (i === g.line && g.phase !== "summary")) return;
+    // a fresh bus at that line's home terminal
+    Object.assign(g, createGame(i));
+    setPhase(g.phase);
+    setLineShown(i);
+  };
+  const from = line?.def.termini[g.trip === 0 ? 0 : 1] ?? "";
   const stars = rating(g);
   return (
     <div className="absolute inset-0 flex items-center justify-center overflow-y-auto bg-background/70 p-4 backdrop-blur-sm">
       <div className="my-auto w-full max-w-3xl rounded-xl border border-border bg-card p-6 shadow-2xl sm:p-8">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
           <div>
-            <div className="text-[0.7rem] font-semibold uppercase tracking-[0.3em] text-line">NYC Transit · Route M42 Crosstown</div>
+            <div className="text-[0.7rem] font-semibold uppercase tracking-[0.3em] text-line">NYC Transit · Line {line?.def.id} {line?.def.name}</div>
             <h1 className="font-display text-5xl font-bold uppercase leading-none tracking-wide text-primary sm:text-6xl">Trolleybus Simulator</h1>
           </div>
           {best !== null && (
@@ -98,7 +108,7 @@ export function Menu() {
 
         {phase === "summary" ? (
           <div className="py-6">
-            <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">Shift complete</h2>
+            <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">Arrived at {destination(g)}</h2>
             <div className="mt-2 flex gap-1" aria-label={`${stars} out of 5 stars`}>
               {[1, 2, 3, 4, 5].map((i) => (
                 <Star key={i} className={`h-7 w-7 ${i <= stars ? "fill-primary text-primary" : i - 0.5 <= stars ? "fill-primary/50 text-primary" : "text-muted-foreground/40"}`} />
@@ -129,7 +139,7 @@ export function Menu() {
                 Drive a 40-foot electric trolleybus through the city. Your power comes down two <span className="text-foreground">collector poles</span> from the overhead wires, so stay under them.
               </p>
               <p>
-                Serve {SHIFT_STOPS} stops on time. Signal before a junction to throw the <span className="text-foreground">wire switch</span> your way, and take curves and switches slowly, or the poles will jump the wire.
+                Drive your line from <span className="text-foreground">{from}</span> to <span className="text-foreground">{destination(g)}</span>, calling at every stop on the way, then drive it back. Signal before a junction to throw the <span className="text-foreground">wire switch</span> your way, and take curves and switches slowly, or the poles will jump the wire.
               </p>
               <p>If they do, stop under the wires and restring. Off the wires the bus crawls on its battery.</p>
             </div>
@@ -146,6 +156,7 @@ export function Menu() {
 
         <div className="flex flex-wrap items-end justify-between gap-4 border-t border-border pt-5">
           <div className="flex flex-wrap gap-5">
+            {!(ui.paused && phase === "driving") && <Choice label="Line" value={lineNames[g.line] ?? ""} options={lineNames} onPick={pickLine} />}
             <Choice label="Time of day" value={ui.time} options={TIMES} onPick={(time) => setUi({ time })} />
             <Choice label="Weather" value={ui.weather} options={WEATHERS} onPick={(weather) => setUi({ weather })} />
             <Choice label="Graphics" value={ui.quality} options={QUALITIES} onPick={(quality) => setUi({ quality })} />
@@ -156,7 +167,7 @@ export function Menu() {
               onClick={ui.paused && phase === "driving" ? () => setUi({ paused: false }) : begin}
               className="rounded-md bg-primary px-8 py-3 font-display text-2xl font-semibold uppercase tracking-wider text-primary-foreground shadow-lg transition-transform hover:scale-[1.03] active:scale-95"
             >
-              {ui.paused && phase === "driving" ? "Resume" : phase === "summary" ? "New shift" : "Start shift"}
+              {ui.paused && phase === "driving" ? "Resume" : phase === "summary" ? `Drive back to ${line?.def.termini[g.trip === 0 ? 0 : 1] ?? ""}` : "Start shift"}
             </button>
           ) : (
             <div className="w-56" role="status">

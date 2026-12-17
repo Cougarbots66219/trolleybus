@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { startAudio } from "../audio";
 import { CURVE_WARN_SPEED, WARN_SWING } from "../sim/bus";
-import { CAPACITY, SHIFT_STOPS, actionDewire, actionDoors, actionGear, actionPoles, actionRestring, actionSignal, type Game } from "../sim/game";
+import { CAPACITY, actionDewire, actionDoors, actionGear, actionPoles, actionRestring, actionSignal, destination, type Game } from "../sim/game";
 import { getGame, input, nextCamera, useUi } from "../store";
 import { isTouch, wireCamRect } from "../wirecam";
 import { Minimap } from "./Minimap";
@@ -35,6 +35,10 @@ function read(g: Game) {
     earnings: g.earnings,
     served: g.served,
     stop: st?.name ?? "",
+    terminal: g.activeStop === g.tripEnd,
+    line: g.lines[g.line]?.def.id ?? "",
+    dest: destination(g),
+    tripStops: g.tripStops,
     pathDist: g.nav.path?.dist ?? -1,
     offWire: g.nav.offWire,
     nextKind: g.nav.nextKind,
@@ -158,9 +162,13 @@ export function Hud() {
   return (
     <div className="pointer-events-none absolute inset-0 font-sans">
       {/* route and next stop */}
-      <div className="absolute left-3 top-3 flex max-w-[calc(100vw-13.5rem)] flex-col gap-2 sm:left-4 sm:top-4">
+      <div className="absolute left-3 top-3 flex max-w-[calc(100vw-17rem)] flex-col gap-2 sm:left-4 sm:top-4">
         <div className={`${panel} px-4 py-3`}>
-          <div className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Next stop</div>
+          <div className="flex items-center gap-2 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+            <span className="rounded-sm bg-line px-1.5 py-0.5 font-mono text-xs tracking-normal text-background">{s.line}</span>
+            <span className="truncate">to {s.dest}</span>
+          </div>
+          <div className="mt-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">{s.terminal ? "Last stop" : "Next stop"}</div>
           <div className="font-display text-2xl font-semibold uppercase leading-tight tracking-wide text-primary sm:text-3xl">{s.stop}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-sm">
             <span>{s.pathDist >= 0 ? feet(s.pathDist) : "—"}</span>
@@ -196,7 +204,7 @@ export function Hud() {
         <span className="text-muted-foreground">{Math.round(s.battery * 100)}%</span>
         <span className={s.earnings < 0 ? "text-destructive" : "text-success"}>${s.earnings.toFixed(0)}</span>
         <span>
-          {s.served}/{SHIFT_STOPS}
+          {s.served}/{s.tripStops}
         </span>
       </div>
 
@@ -309,7 +317,7 @@ export function Hud() {
         <div className="mt-1.5 flex items-center justify-between text-sm">
           <span className="text-muted-foreground">Stops</span>
           <span className="font-mono font-semibold">
-            {s.served}/{SHIFT_STOPS}
+            {s.served}/{s.tripStops}
           </span>
         </div>
         <div className="mt-3 hidden border-t border-border pt-2 text-[0.7rem] leading-relaxed text-muted-foreground pointer-fine:block">

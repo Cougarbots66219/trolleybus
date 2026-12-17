@@ -1,18 +1,34 @@
 // Static facts about the city model, in world metres. x = east, z = south, y = up.
 import raw from "./city-data.json";
 
-/** The city is mirrored about the centre line of its southern edge street... */
-export const MIRROR_Z = 135.8;
-export const mirrorZ = (z: number) => 2 * MIRROR_Z - z;
-/** ...and again about the centre line of its western avenue: four copies in all. */
-export const MIRROR_X = -221.4;
-export const mirrorX = (x: number) => 2 * MIRROR_X - x;
+/**
+ * The city is one tile of the model, cut at the centre lines of its edge roads and laid out as a
+ * grid; every other tile is a mirror image, so the roads join up at each seam.
+ */
+export const TILE_W = 442.8;
+export const TILE_H = 271.6;
+/** Tile columns (west to east) and rows (north to south); tile (0, 0) is the model as it was made. */
+export const TILES_X: readonly number[] = [-3, -2, -1, 0];
+export const TILES_Z: readonly number[] = [-1, 0, 1];
+/** World position of model coordinate x (or z) in tile column ix (or row iz). */
+export const tileX = (ix: number, x: number) => (ix % 2 !== 0 ? -x : x) + ix * TILE_W;
+export const tileZ = (iz: number, z: number) => (iz % 2 !== 0 ? -z : z) + iz * TILE_H;
 
-export const BOUNDS = { minX: mirrorX(229.4), maxX: 229.4, minZ: -143.8, maxZ: mirrorZ(-143.8) };
+const firstX = TILES_X[0] ?? 0;
+const lastX = TILES_X[TILES_X.length - 1] ?? 0;
+const firstZ = TILES_Z[0] ?? 0;
+const lastZ = TILES_Z[TILES_Z.length - 1] ?? 0;
+/** Outer kerbs of the outermost roads: the bus cannot leave this rectangle. */
+export const BOUNDS = {
+  minX: firstX * TILE_W - TILE_W / 2 - 8,
+  maxX: lastX * TILE_W + TILE_W / 2 + 8,
+  minZ: firstZ * TILE_H - TILE_H / 2 - 8,
+  maxZ: lastZ * TILE_H + TILE_H / 2 + 8,
+};
 
-/** Only these roads carry overhead wires: a 4 x 3 grid in the middle of the city. */
-const WIRED_AVENUES = [mirrorX(-45.4), MIRROR_X, -45.4, 128.9];
-const WIRED_STREETS = [-3.9, MIRROR_Z, mirrorZ(-3.9)];
+/** Only these roads carry overhead wires: a sparse grid of trunk roads across the whole city. */
+export const WIRED_AVENUES = [tileX(-3, 128.9), tileX(-3, -45.4), tileX(-2, -45.4), tileX(-2, 221.4), tileX(-1, -45.4), -45.4, 128.9];
+export const WIRED_STREETS = [tileZ(-1, -3.9), -3.9, tileZ(1, -3.9)];
 const isWired = (list: number[], c: number) => list.some((w) => Math.abs(w - c) < 0.01);
 
 export interface RoadSpec {
@@ -23,28 +39,36 @@ export interface RoadSpec {
   wired: boolean;
 }
 
-/** The model's own roads east of the western seam avenue / north of the southern seam street. */
-const HALF_AVENUES: [number, number][] = [
+/** The model's own roads, edge roads included: [centre, width]. */
+const TILE_AVENUES: [number, number][] = [
+  [-221.4, 16],
   [-132.15, 11.5],
   [-45.4, 24],
   [44.05, 11.5],
   [128.9, 16],
   [221.4, 16],
 ];
-const HALF_STREETS: [number, number][] = [
+const TILE_STREETS: [number, number][] = [
   [-135.8, 16],
   [-70.65, 11.5],
   [-3.9, 24],
   [68.75, 11.5],
+  [135.8, 16],
 ];
 
-function spread(half: [number, number][], seam: number, seamW: number, mirror: (c: number) => number, wired: number[]): RoadSpec[] {
-  const all: [number, number][] = [...half, [seam, seamW], ...half.map(([c, w]): [number, number] => [mirror(c), w])];
-  return all.sort((a, b) => a[0] - b[0]).map(([c, w]) => ({ c, w, wired: isWired(wired, c) }));
+function spread(roads: [number, number][], tiles: readonly number[], place: (i: number, c: number) => number, wired: number[]): RoadSpec[] {
+  const seen = new Map<number, RoadSpec>();
+  for (const i of tiles) {
+    for (const [c, w] of roads) {
+      const at = Math.round(place(i, c) * 100) / 100;
+      if (!seen.has(at)) seen.set(at, { c: at, w, wired: isWired(wired, at) });
+    }
+  }
+  return [...seen.values()].sort((a, b) => a.c - b.c);
 }
 
-export const AVENUES: RoadSpec[] = spread(HALF_AVENUES, MIRROR_X, 16, mirrorX, WIRED_AVENUES);
-export const STREETS: RoadSpec[] = spread(HALF_STREETS, MIRROR_Z, 16, mirrorZ, WIRED_STREETS);
+export const AVENUES: RoadSpec[] = spread(TILE_AVENUES, TILES_X, tileX, WIRED_AVENUES);
+export const STREETS: RoadSpec[] = spread(TILE_STREETS, TILES_Z, tileZ, WIRED_STREETS);
 
 export interface Box {
   minX: number;
@@ -60,37 +84,31 @@ const data = raw as {
   kiosks: number[][];
 };
 
-function allQuarters(rows: number[][]): Box[] {
+function allTiles(rows: number[][]): Box[] {
   const out: Box[] = [];
   for (const r of rows) {
     const [minX = 0, minZ = 0, maxX = 0, maxZ = 0] = r;
-    for (const fx of [false, true]) {
-      for (const fz of [false, true]) {
-        out.push({
-          minX: fx ? mirrorX(maxX) : minX,
-          maxX: fx ? mirrorX(minX) : maxX,
-          minZ: fz ? mirrorZ(maxZ) : minZ,
-          maxZ: fz ? mirrorZ(minZ) : maxZ,
-        });
+    for (const ix of TILES_X) {
+      for (const iz of TILES_Z) {
+        const x0 = tileX(ix, minX);
+        const x1 = tileX(ix, maxX);
+        const z0 = tileZ(iz, minZ);
+        const z1 = tileZ(iz, maxZ);
+        out.push({ minX: Math.min(x0, x1), maxX: Math.max(x0, x1), minZ: Math.min(z0, z1), maxZ: Math.max(z0, z1) });
       }
     }
   }
   return out;
 }
 
-/** The four images of a point: itself and its mirror images. */
-function quarters(x: number, z: number): { x: number; z: number }[] {
-  return [
-    { x, z },
-    { x, z: mirrorZ(z) },
-    { x: mirrorX(x), z },
-    { x: mirrorX(x), z: mirrorZ(z) },
-  ];
+/** The image of a model point in every tile. */
+function everywhere(x: number, z: number): { x: number; z: number }[] {
+  return TILES_X.flatMap((ix) => TILES_Z.map((iz) => ({ x: tileX(ix, x), z: tileZ(iz, z) })));
 }
 
-/** Solid obstacles: buildings and kiosks in every quarter of the city. */
-export const OBSTACLES: Box[] = [...allQuarters(data.buildings), ...allQuarters(data.kiosks)];
+/** Solid obstacles: buildings and kiosks in every tile of the city. */
+export const OBSTACLES: Box[] = [...allTiles(data.buildings), ...allTiles(data.kiosks)];
 
-export const SHELTERS: { x: number; z: number }[] = data.shelters.flatMap((s) => quarters(s[0] ?? 0, s[1] ?? 0));
+export const SHELTERS: { x: number; z: number }[] = data.shelters.flatMap((s) => everywhere(s[0] ?? 0, s[1] ?? 0));
 
-export const LAMPS: { x: number; y: number; z: number }[] = data.lamps.flatMap((l) => quarters(l[0] ?? 0, l[2] ?? 0).map((p) => ({ ...p, y: l[1] ?? 0 })));
+export const LAMPS: { x: number; y: number; z: number }[] = data.lamps.flatMap((l) => everywhere(l[0] ?? 0, l[2] ?? 0).map((p) => ({ ...p, y: l[1] ?? 0 })));

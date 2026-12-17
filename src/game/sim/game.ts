@@ -17,13 +17,15 @@ import {
   toggleDoors,
   type Signal,
 } from "./bus";
-import { type Kind, type Network, type Path, type Sample, buildNetwork, findPath, nearestOnNetwork, pointAt } from "./network";
-import { type Traffic, createTraffic, stepTraffic } from "./traffic";
-import { AVENUES, SHELTERS, STREETS } from "./world";
+import { type Line, type Stop, buildLines } from "./lines";
+import { type Kind, type Network, type Path, buildNetwork, findPath, nearestOnNetwork } from "./network";
+import { type Traffic, createTraffic, recycleTraffic, stepTraffic } from "./traffic";
+import { AVENUES, STREETS } from "./world";
+
+export type { Line, Stop } from "./lines";
 
 export const FARE = 2.9;
 export const CAPACITY = 60;
-export const SHIFT_STOPS = 10;
 export const ON_TIME_BONUS = 8;
 export const PERFECT_STOP_BONUS = 5;
 // Penalties are gentle on purpose, and the shift's earnings never drop below zero.
@@ -34,20 +36,6 @@ export const LEFT_BEHIND_PENALTY = 2;
 // Running late and rough driving cost nothing: being on time only earns a bonus.
 const BOARD_INTERVAL = 0.38;
 const FRONT_DOOR_AHEAD = ORIGIN_AHEAD + 5.1;
-
-export interface Stop {
-  id: number;
-  name: string;
-  x: number; // on the lane centre line
-  z: number;
-  dirX: number;
-  dirZ: number;
-  curb: number;
-  edge: number;
-  s: number;
-  shelter: boolean;
-  waiting: number;
-}
 
 export interface Nav {
   path: Path | null;
@@ -70,11 +58,21 @@ export interface Game {
   net: Network;
   bus: Bus;
   traffic: Traffic;
+  lines: Line[];
+  /** the line being driven, and which way: 0 = outbound, 1 = the trip back */
+  line: number;
+  trip: 0 | 1;
+  /** the stops of the line being driven, in order round the whole route */
   stops: Stop[];
+  /** every stop of every line, for drawing */
+  allStops: Stop[];
   phase: "menu" | "driving" | "summary";
   clock: number;
   activeStop: number;
-  recent: number[];
+  /** the last stop of this trip, and how many stops the trip has */
+  tripEnd: number;
+  tripStops: number;
+  trafficTimer: number;
   service: { state: "idle" | "alighting" | "boarding" | "done"; timer: number; toAlight: number; toBoard: number };
   inZone: boolean;
   curbGap: number;
@@ -96,30 +94,6 @@ export interface Game {
   fx: string[];
 }
 
-const NAMES = [
-  "Harbor St",
-  "Fulton Plaza",
-  "Canal & 2nd",
-  "Union Market",
-  "City Hall",
-  "Grand Concourse",
-  "Bowery Yard",
-  "Liberty Sq",
-  "Pier 17",
-  "Midtown Exchange",
-  "Highline West",
-  "Chelsea Works",
-  "Broad St",
-  "Tompkins Pk",
-  "Delancey",
-  "Astor Pl",
-  "Lenox Terminal",
-  "Orchard St",
-  "Riverside Dr",
-  "East River Bridge",
-];
-
-const tmp: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 const wired = <T extends { wired: boolean }>(r: T[]) => r.filter((x) => x.wired);
 
 /** Takes money off the shift's earnings, never below zero. */
@@ -141,75 +115,60 @@ export function buildTrafficNetwork(): Network {
   return buildNetwork(wide(AVENUES), wide(STREETS), (w) => (w >= 24 ? 2.8 : 1.6), 5);
 }
 
-function buildStops(net: Network): Stop[] {
-  const stops: Stop[] = [];
-  const add = (edge: number, s: number, shelter: boolean) => {
-    const e = net.edges[edge];
-    if (!e) return;
-    pointAt(e, s, tmp);
-    stops.push({
-      id: stops.length,
-      name: NAMES[stops.length % NAMES.length] ?? "Stop",
-      x: tmp.x,
-      z: tmp.z,
-      dirX: tmp.tx,
-      dirZ: tmp.tz,
-      curb: e.curb,
-      edge,
-      s,
-      shelter,
-      waiting: 3 + ((stops.length * 5) % 7),
-    });
-  };
-  for (const sh of SHELTERS) {
-    let best: { edge: number; s: number; r: number } | null = null;
-    for (const e of net.edges) {
-      if (e.kind !== "lane") continue;
-      const a = e.pts[0];
-      if (!a) continue;
-      pointAt(e, 0, tmp);
-      const along = (sh.x - a.x) * tmp.tx + (sh.z - a.z) * tmp.tz;
-      const right = (sh.x - a.x) * -tmp.tz + (sh.z - a.z) * tmp.tx;
-      if (along < 12 || along > e.len - 12) continue;
-      if (right < e.curb || right > e.curb + 4) continue;
-      if (!best || right < best.r) best = { edge: e.id, s: along, r: right };
-    }
-    if (best) add(best.edge, best.s, true);
+interface City {
+  net: Network;
+  trafficNet: Network;
+  lines: Line[];
+  allStops: Stop[];
+}
+let city: City | null = null;
+/** The wires, traffic lanes and lines never change, so they are built once. */
+function getCity(): City {
+  if (!city) {
+    const net = buildWireNetwork();
+    city = { net, trafficNet: buildTrafficNetwork(), ...buildLines(net) };
   }
-  // sign-post stops on the avenues
-  const extra: [number, number, number][] = [
-    [-406, 40, 0],
-    [-388.8, 235, 2],
-    [-226.9, 40, 0],
-    [-215.9, 235, 2],
-    [-54, 40, 0],
-    [-36.8, 235, 2],
-    [123.4, 235, 0],
-    [134.4, 40, 2],
-  ];
-  for (const [x, z, h] of extra) {
-    const n = nearestOnNetwork(net, x, z, (e) => e.kind === "lane" && e.heading === h);
-    if (n && n.dist < 3) add(n.edge, n.s, false);
-  }
-  return stops;
+  return city;
 }
 
-export function createGame(): Game {
-  const net = buildWireNetwork();
+/** Where a trip of a line begins and ends in the line's stop list. */
+function tripRange(line: Line, trip: 0 | 1): { first: number; end: number } {
+  return trip === 0 ? { first: 0, end: line.tripEnd[0] } : { first: line.tripEnd[0] + 1, end: line.tripEnd[1] };
+}
+
+/** The terminal a trip is heading for. */
+export function destination(g: Game): string {
+  return g.lines[g.line]?.def.termini[g.trip === 0 ? 1 : 0] ?? "";
+}
+
+/** A fresh bus waiting at the terminal where the chosen trip of the chosen line begins. */
+export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
+  const { net, trafficNet, lines, allStops } = getCity();
+  const line = lines[lineIndex] ?? lines[0];
+  if (!line) throw new Error("no lines");
   const bus = createBus(0, 0, 0);
-  const stops = buildStops(net);
-  // start eastbound on the main cross street, poles on the wire
-  const start = net.edges.find((e) => e.kind === "lane" && e.heading === 1 && Math.abs((e.pts[0]?.z ?? 0) - (-3.9 + wireOffset(24))) < 0.5 && (e.pts[0]?.x ?? 0) < -150 && (e.pts[0]?.x ?? 0) > -260);
-  placeOnWire(bus, net, start?.id ?? 0, 3);
+  // the bus stands at the terminal the previous trip ended at, poles on the wire
+  const from = line.stops[trip === 0 ? line.tripEnd[1] : line.tripEnd[0]];
+  const lane = net.edges[from?.edge ?? 0];
+  placeOnWire(bus, net, lane?.id ?? 0, Math.max(2, Math.min((lane?.len ?? 30) - 20, (from?.s ?? 0) + 2)));
+  const traffic = createTraffic(trafficNet, 50);
+  for (let i = 0; i < 4; i++) recycleTraffic(traffic, bus.x, bus.z);
+  const range = tripRange(line, trip);
   const g: Game = {
     net,
     bus,
-    traffic: createTraffic(buildTrafficNetwork(), 44),
-    stops,
+    traffic,
+    lines,
+    line: lines.indexOf(line),
+    trip,
+    stops: line.stops,
+    allStops,
     phase: "menu",
     clock: 0,
     activeStop: -1,
-    recent: [],
+    tripEnd: range.end,
+    tripStops: range.end - range.first + 1,
+    trafficTimer: 0,
     service: { state: "idle", timer: 0, toAlight: 0, toBoard: 0 },
     inZone: false,
     curbGap: 0,
@@ -232,6 +191,11 @@ export function createGame(): Game {
   return g;
 }
 
+/** The bus stays where it is and turns round for the trip the other way. */
+export function turnBack(g: Game) {
+  g.trip = g.trip === 0 ? 1 : 0;
+}
+
 export function say(g: Game, text: string, tone: Toast["tone"] = "info", seconds = 4.5) {
   g.toast = { text, tone, until: g.clock + seconds };
 }
@@ -245,12 +209,34 @@ function navPosition(g: Game): { edge: number; s: number } | null {
   return n && n.dist < 14 ? { edge: n.edge, s: n.s } : null;
 }
 
+/** The way to a stop along the line's own route; null when the bus has left the route or passed the stop. */
+function pathAlongLine(g: Game, edge: number, s: number, stop: Stop): Path | null {
+  const line = g.lines[g.line];
+  const at = line?.index.get(edge);
+  const goal = line?.index.get(stop.edge);
+  if (!line || at === undefined || goal === undefined) return null;
+  if (at === goal) return stop.s >= s ? { edges: [edge], dist: stop.s - s } : null;
+  const n = line.path.length;
+  const steps = (goal - at + n) % n;
+  // more than half the route away means the stop is behind the bus
+  if (steps > n / 2) return null;
+  const edges: number[] = [];
+  let dist = -s;
+  for (let i = 0; i < steps; i++) {
+    const id = line.path[(at + i) % n] ?? -1;
+    edges.push(id);
+    dist += g.net.edges[id]?.len ?? 0;
+  }
+  edges.push(stop.edge);
+  return { edges, dist: dist + stop.s };
+}
+
 function updateNav(g: Game) {
   const nav = g.nav;
   const pos = navPosition(g);
   const stop = g.stops[g.activeStop];
   nav.offWire = !pos;
-  nav.path = pos && stop ? findPath(g.net, pos.edge, pos.s, stop.edge, stop.s) : null;
+  nav.path = pos && stop ? (pathAlongLine(g, pos.edge, pos.s, stop) ?? findPath(g.net, pos.edge, pos.s, stop.edge, stop.s)) : null;
   nav.nextKind = null;
   nav.nextDist = nav.path?.dist ?? 0;
   if (nav.path && pos) {
@@ -282,22 +268,6 @@ function updateNav(g: Game) {
   }
 }
 
-function pickNextStop(g: Game) {
-  const pos = navPosition(g);
-  let best = -1;
-  const options: { id: number; d: number }[] = [];
-  for (const st of g.stops) {
-    if (st.id === g.activeStop || g.recent.includes(st.id)) continue;
-    const p = pos ? findPath(g.net, pos.edge, pos.s, st.edge, st.s) : null;
-    if (p) options.push({ id: st.id, d: p.dist });
-  }
-  options.sort((a, b) => a.d - b.d);
-  const good = options.filter((o) => o.d > 160 && o.d < 750);
-  const pool = good.length > 0 ? good : options.slice(0, 3);
-  best = pool[Math.floor(Math.random() * pool.length)]?.id ?? (g.activeStop + 1) % g.stops.length;
-  setActiveStop(g, best);
-}
-
 function setActiveStop(g: Game, id: number) {
   g.activeStop = id;
   g.service = { state: "idle", timer: 0, toAlight: 0, toBoard: 0 };
@@ -306,7 +276,7 @@ function setActiveStop(g: Game, id: number) {
   // a relaxed city timetable: about 12 mph door to door, plus time to load
   g.legAllowance = Math.round((g.nav.path?.dist ?? 300) / 4.5 + 40);
   const st = g.stops[id];
-  if (st) st.waiting = Math.max(st.waiting, 2 + Math.floor(Math.random() * 8));
+  if (st) st.waiting = id === g.tripEnd ? 0 : 2 + Math.floor(Math.random() * 8);
 }
 
 export function startShift(g: Game) {
@@ -319,21 +289,15 @@ export function startShift(g: Game) {
   g.crashes = 0;
   g.carried = 0;
   g.perfect = 0;
-  g.recent = [];
   g.activeStop = -1;
-  // first stop: the nearest one ahead
-  const pos = navPosition(g);
-  let first = 0;
-  let bestD = Infinity;
-  for (const st of g.stops) {
-    const p = pos ? findPath(g.net, pos.edge, pos.s, st.edge, st.s) : null;
-    if (p && p.dist > 12 && p.dist < bestD) {
-      bestD = p.dist;
-      first = st.id;
-    }
-  }
-  setActiveStop(g, first);
-  say(g, "Shift started. Pull up at the highlighted stop and open the doors (F).", "info", 7);
+  const line = g.lines[g.line];
+  if (!line) return;
+  g.stops = line.stops;
+  const range = tripRange(line, g.trip);
+  g.tripEnd = range.end;
+  g.tripStops = range.end - range.first + 1;
+  setActiveStop(g, range.first);
+  say(g, `Line ${line.def.id} ${line.def.name} to ${destination(g)}. Pull up at the highlighted stop and open the doors (F).`, "info", 8);
 }
 
 function completeStop(g: Game, leftBehind: boolean) {
@@ -352,14 +316,12 @@ function completeStop(g: Game, leftBehind: boolean) {
     note += ` · passengers left behind −$${LEFT_BEHIND_PENALTY}`;
   }
   g.fx.push("chime");
-  g.recent.push(g.activeStop);
-  if (g.recent.length > 4) g.recent.shift();
-  if (g.served >= SHIFT_STOPS) {
+  if (g.activeStop >= g.tripEnd) {
     g.phase = "summary";
     g.activeStop = -1;
     return;
   }
-  pickNextStop(g);
+  setActiveStop(g, g.activeStop + 1);
   say(g, `${note}. Next stop: ${g.stops[g.activeStop]?.name ?? ""}`, late <= 0 ? "good" : "info", 6);
 }
 
@@ -386,7 +348,7 @@ function stepService(g: Game, dt: number) {
   const started = sv.state !== "idle";
   if (g.inZone && b.doorsOpen && b.doors > 0.95) {
     if (sv.state === "idle") {
-      const last = g.served === SHIFT_STOPS - 1;
+      const last = g.activeStop === g.tripEnd;
       sv.toAlight = last ? g.passengers : Math.min(g.passengers, Math.round(g.passengers * (0.3 + Math.random() * 0.4)));
       sv.toBoard = last ? 0 : Math.min(st.waiting, CAPACITY - (g.passengers - sv.toAlight));
       sv.state = "alighting";
@@ -507,6 +469,11 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   handleEvents(g);
   g.cooldown.crash -= dt;
   g.cooldown.gear -= dt;
+  g.trafficTimer -= dt;
+  if (g.trafficTimer <= 0) {
+    g.trafficTimer = 1;
+    recycleTraffic(g.traffic, b.x, b.z);
+  }
   if (g.phase !== "driving") return;
   g.legTime += dt;
   if (b.gear === 0 && input.throttle > 0.1 && g.cooldown.gear <= 0) {

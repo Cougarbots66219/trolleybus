@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type BusInput, createBus, placeOnWire, selectGear, stepBus } from "@/game/sim/bus";
-import { DEWIRE_PENALTY, TOW_PENALTY, actionDewire, actionTow, buildWireNetwork, createGame, startShift, stepGame } from "@/game/sim/game";
+import { DEWIRE_PENALTY, TOW_PENALTY, actionDewire, actionTow, buildWireNetwork, createGame, startShift, stepGame, turnBack } from "@/game/sim/game";
 import { dewire } from "@/game/sim/bus";
 import { AVENUES, STREETS } from "@/game/sim/world";
 import { KERB_MARGIN } from "@/game/sim/network";
@@ -111,14 +111,24 @@ describe("wire network", () => {
     const span = (r: typeof av) => (r.length > 1 ? (r[r.length - 1]?.c ?? 0) - (r[0]?.c ?? 0) : 0);
     return av.length * span(st) + st.length * span(av);
   };
-  it("covers about 40% less road than the first version's 4387 m", () => {
-    const cut = 1 - roadLength(true) / 4387;
-    expect(cut).toBeGreaterThan(0.35);
-    expect(cut).toBeLessThan(0.45);
+  it("stays sparse: the first version wired 60% of the roads, and at least 40% of that had to go", () => {
+    const share = roadLength(true) / roadLength(false);
+    expect(share).toBeLessThan(0.36);
+    expect(share).toBeGreaterThan(0.12);
   });
-  it("has stops and every stop is on a wire", () => {
-    const g = createGame();
-    expect(g.stops.length).toBeGreaterThanOrEqual(10);
+  it("builds corners from straight pieces joined by short curve pieces", () => {
+    for (const e of net.edges) {
+      if (e.kind !== "left" && e.kind !== "right") continue;
+      expect(e.joints.length).toBeGreaterThanOrEqual(3);
+      // between two joints the wire runs dead straight for a good stretch
+      let longest = 0;
+      for (let i = 1; i < e.pts.length; i++) {
+        const p = e.pts[i - 1];
+        const q = e.pts[i];
+        if (p && q && i > 1 && i < e.pts.length - 1) longest = Math.max(longest, Math.hypot(q.x - p.x, q.z - p.z));
+      }
+      expect(longest).toBeGreaterThan(2);
+    }
   });
   it("keeps every right-turn wire over the road, clear of the kerb corner", () => {
     const roads = (list: typeof AVENUES) => list.filter((r) => r.wired);
@@ -160,5 +170,52 @@ describe("bus steering", () => {
       }
     }
     expect((maxX - minX) / 2).toBeLessThan(6);
+  });
+});
+
+describe("bus lines", () => {
+  it("run terminal to terminal across the city, not round one neighbourhood", () => {
+    const g = createGame(0);
+    const line = g.lines[0];
+    if (!line) throw new Error("no line");
+    const xs = line.stops.map((s) => s.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(1200);
+    expect(g.lines.length).toBeGreaterThanOrEqual(3);
+    for (const l of g.lines) {
+      expect(l.stops.length).toBeGreaterThanOrEqual(8);
+      expect(l.stops[l.tripEnd[0]]?.name).toBe(l.def.termini[1]);
+      expect(l.stops[l.tripEnd[1]]?.name).toBe(l.def.termini[0]);
+    }
+  });
+
+  it("serve the stops in the line's fixed order and end the trip at the far terminal", () => {
+    const g = createGame(1);
+    startShift(g);
+    const line = g.lines[1];
+    if (!line) throw new Error("no line");
+    expect(g.activeStop).toBe(0);
+    expect(g.tripStops).toBe(line.tripEnd[0] + 1);
+    const order: number[] = [];
+    while (g.phase === "driving" && order.length < 50) {
+      const st = g.stops[g.activeStop];
+      if (!st) break;
+      order.push(g.activeStop);
+      // the way to the next stop follows the line's own route
+      expect(g.nav.path).not.toBeNull();
+      for (const id of g.nav.path?.edges ?? []) expect(line.index.has(id)).toBe(true);
+      // pull up at the stop, open the doors, load, close the doors
+      placeOnWire(g.bus, g.net, st.edge, st.s - 12);
+      g.bus.doorsOpen = true;
+      for (let t = 0; t < 30 && g.service.state !== "done"; t += DT) stepGame(g, { ...idle, handbrake: true }, DT);
+      g.bus.doorsOpen = false;
+      for (let t = 0; t < 5 && g.activeStop === st.id && g.phase === "driving"; t += DT) stepGame(g, { ...idle, handbrake: true }, DT);
+    }
+    expect(order).toEqual(Array.from({ length: line.tripEnd[0] + 1 }, (_, i) => i));
+    expect(g.phase).toBe("summary");
+    // the trip back starts where this one ended and finishes at the home terminal
+    turnBack(g);
+    startShift(g);
+    expect(g.activeStop).toBe(line.tripEnd[0] + 1);
+    expect(g.tripEnd).toBe(line.stops.length - 1);
   });
 });
