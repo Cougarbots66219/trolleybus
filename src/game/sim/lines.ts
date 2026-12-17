@@ -34,8 +34,10 @@ export interface LineDef {
   half: number;
 }
 
-/** Wired avenues are numbered west to east (0-6), wired streets north to south (0-2). */
-export const LINE_DEFS: LineDef[] = [
+/** Spread the original line shapes over the whole wired grid as the city grows. */
+const avenueIndex = (i: number) => Math.round(i * (WIRED_AVENUES.length - 1) / 6);
+const streetIndex = (i: number) => Math.round(i * (WIRED_STREETS.length - 1) / 2);
+export const LINE_DEFS: LineDef[] = ([
   {
     id: "1",
     name: "Crosstown",
@@ -80,7 +82,7 @@ export const LINE_DEFS: LineDef[] = [
     ],
     half: 3,
   },
-];
+] satisfies LineDef[]).map((def) => ({ ...def, corners: def.corners.map(([a, s]): [number, number] => [avenueIndex(a), streetIndex(s)]) }));
 
 export interface Line {
   def: LineDef;

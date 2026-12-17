@@ -31,6 +31,8 @@ use the editor.
 
 ## Trolleybus game
 
+- The game is built on three.js with the `3d-game` skill. Before any change to the game, its rendering or its performance, small fixes included, read that skill when it is in your skill list. Why: flicker, freezes and lag in a three.js scene have causes that the obvious fix misses.
+
 - **Sim / scene split.** `src/game/sim/` is plain TypeScript (no React, no three.js) and owns all rules: driving, pole tracking, dewiring, stops, fares. `src/game/scene/` only draws sim state; `src/game/ui/` is the DOM HUD. Why: the rules are unit-tested (`src/test/trolley-poles.test.ts`) and cannot be checked by eye in the sandbox.
 - **One render pass owner.** `scene/WireCam.tsx` takes over rendering (`useFrame` priority 1): it draws the main view, then the cockpit wire-camera inset; its screen rectangle comes from `wirecam.ts`, shared with the HUD frame. Why: a second priority-1 `useFrame` would fight it.
 - **One stepper.** `Stepper` in `src/game/Game.tsx` is the only place the sim, audio and one-shot effects advance. Per-frame state lives in `src/game/store.ts`, never in React state.

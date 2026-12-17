@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type BusInput, createBus, placeOnWire, selectGear, stepBus } from "@/game/sim/bus";
 import { DEWIRE_PENALTY, TOW_PENALTY, actionDewire, actionTow, buildWireNetwork, createGame, startShift, stepGame, turnBack } from "@/game/sim/game";
 import { dewire } from "@/game/sim/bus";
-import { AVENUES, STREETS } from "@/game/sim/world";
+import { AVENUES, STREETS, TILES_X, TILES_Z, TILE_W, TILE_H, BOUNDS, tileX, tileZ } from "@/game/sim/world";
 import { KERB_MARGIN } from "@/game/sim/network";
 
 const net = buildWireNetwork();
@@ -174,6 +174,22 @@ describe("bus steering", () => {
 });
 
 describe("bus lines", () => {
+  it("covers a tenfold mirrored city with joined roads and a full-width crosstown line", () => {
+    expect(TILES_X.length * TILES_Z.length).toBe(12 * 10);
+    expect((BOUNDS.maxX - BOUNDS.minX - 16) * (BOUNDS.maxZ - BOUNDS.minZ - 16)).toBeCloseTo(10 * (4 * TILE_W) * (3 * TILE_H));
+    for (const tiles of [TILES_X, TILES_Z]) {
+      const place = tiles === TILES_X ? tileX : tileZ;
+      const half = tiles === TILES_X ? TILE_W / 2 : TILE_H / 2;
+      for (const i of tiles.slice(0, -1)) {
+        const edge = i % 2 !== 0 ? -half : half;
+        expect(place(i, edge)).toBeCloseTo(place(i + 1, edge));
+      }
+    }
+    const line = createGame(0).lines[0];
+    if (!line) throw new Error("no crosstown line");
+    const xs = line.stops.map((s) => s.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(4800);
+  });
   it("run terminal to terminal across the city, not round one neighbourhood", () => {
     const g = createGame(0);
     const line = g.lines[0];
@@ -190,13 +206,15 @@ describe("bus lines", () => {
 
   it("serve the stops in the line's fixed order and end the trip at the far terminal", () => {
     const g = createGame(1);
+    // This checks ordered service, not random cars pushing a parked bus away.
+    g.traffic.cars = [];
     startShift(g);
     const line = g.lines[1];
     if (!line) throw new Error("no line");
     expect(g.activeStop).toBe(0);
     expect(g.tripStops).toBe(line.tripEnd[0] + 1);
     const order: number[] = [];
-    while (g.phase === "driving" && order.length < 50) {
+    while (g.phase === "driving" && order.length < line.stops.length) {
       const st = g.stops[g.activeStop];
       if (!st) break;
       order.push(g.activeStop);

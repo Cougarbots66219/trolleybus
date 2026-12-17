@@ -8,8 +8,8 @@ import raw from "./city-data.json";
 export const TILE_W = 442.8;
 export const TILE_H = 271.6;
 /** Tile columns (west to east) and rows (north to south); tile (0, 0) is the model as it was made. */
-export const TILES_X: readonly number[] = [-3, -2, -1, 0];
-export const TILES_Z: readonly number[] = [-1, 0, 1];
+export const TILES_X: readonly number[] = Array.from({ length: 12 }, (_, i) => i - 11);
+export const TILES_Z: readonly number[] = Array.from({ length: 10 }, (_, i) => i - 4);
 /** World position of model coordinate x (or z) in tile column ix (or row iz). */
 export const tileX = (ix: number, x: number) => (ix % 2 !== 0 ? -x : x) + ix * TILE_W;
 export const tileZ = (iz: number, z: number) => (iz % 2 !== 0 ? -z : z) + iz * TILE_H;
@@ -27,8 +27,8 @@ export const BOUNDS = {
 };
 
 /** Only these roads carry overhead wires: a sparse grid of trunk roads across the whole city. */
-export const WIRED_AVENUES = [tileX(-3, 128.9), tileX(-3, -45.4), tileX(-2, -45.4), tileX(-2, 221.4), tileX(-1, -45.4), -45.4, 128.9];
-export const WIRED_STREETS = [tileZ(-1, -3.9), -3.9, tileZ(1, -3.9)];
+export const WIRED_AVENUES = TILES_X.flatMap((ix) => [tileX(ix, -45.4), ...(ix % 3 === 0 ? [tileX(ix, 128.9)] : [])]).sort((a, b) => a - b);
+export const WIRED_STREETS = TILES_Z.map((iz) => tileZ(iz, -3.9)).sort((a, b) => a - b);
 const isWired = (list: number[], c: number) => list.some((w) => Math.abs(w - c) < 0.01);
 
 export interface RoadSpec {

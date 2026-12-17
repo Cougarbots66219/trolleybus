@@ -56,6 +56,11 @@ interface Part {
   radius: number;
 }
 
+interface TileParts {
+  tile: THREE.Object3D;
+  parts: Part[];
+}
+
 export function City() {
   const { scene } = useGLTF(cityModel.url);
   const gl = useThree((s) => s.gl);
@@ -64,8 +69,9 @@ export function City() {
     const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
     const tiles = TILES_X.flatMap((ix) => TILES_Z.map((iz) => makeTile(scene, ix, iz, aniso)));
     // every block of every tile, with its place in the world, so far-away blocks can be skipped
-    const parts: Part[] = [];
+    const parts: TileParts[] = [];
     for (const t of tiles) {
+      const blocks: Part[] = [];
       t.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
@@ -73,8 +79,9 @@ export function City() {
         const s = mesh.geometry.boundingSphere;
         if (!s) return;
         const scale = mesh.matrixWorld.getMaxScaleOnAxis();
-        parts.push({ mesh, centre: s.center.clone().applyMatrix4(mesh.matrixWorld), radius: s.radius * scale });
+        blocks.push({ mesh, centre: s.center.clone().applyMatrix4(mesh.matrixWorld), radius: s.radius * scale });
       });
+      parts.push({ tile: t, parts: blocks });
     }
     return { tiles, parts };
   }, [scene, gl]);
@@ -86,9 +93,16 @@ export function City() {
   useFrame(({ camera }) => {
     const range = viewRange(weather, quality) + 20;
     const p = camera.position;
-    for (const part of parts) {
-      const reach = range + part.radius;
-      part.mesh.visible = part.centre.distanceToSquared(p) < reach * reach;
+    for (const chunk of parts) {
+      // Skip whole remote tiles before visiting individual blocks or drawing their children.
+      const dx = Math.max(0, Math.abs(p.x - chunk.tile.position.x) - TILE_W / 2 - 220);
+      const dz = Math.max(0, Math.abs(p.z - chunk.tile.position.z) - TILE_H / 2 - 100);
+      chunk.tile.visible = dx * dx + dz * dz < range * range;
+      if (!chunk.tile.visible) continue;
+      for (const part of chunk.parts) {
+        const reach = range + part.radius;
+        part.mesh.visible = part.centre.distanceToSquared(p) < reach * reach;
+      }
     }
   });
   return (

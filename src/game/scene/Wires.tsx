@@ -1,9 +1,12 @@
-import { useMemo } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { POLE_SPACING, WIRE_HEIGHT } from "../sim/bus";
 import { type Network, type Sample, pointAt } from "../sim/network";
-import { AVENUES, STREETS, type RoadSpec } from "../sim/world";
+import { AVENUES, STREETS, TILE_W, TILE_H, type RoadSpec } from "../sim/world";
+import { useUi } from "../store";
+import { viewRange } from "../view";
 
 const WIRE_R = 0.02;
 const CABLE_R = 0.02;
@@ -150,6 +153,8 @@ function buildSuspension(net: Network): Suspension {
 
   // junctions
   net.junctions.forEach((j, jid) => {
+    const inside = net.edges.filter((e) => e.junction === jid);
+    if (!inside.length) return;
     const av = nearestRoad(AVENUES, j.x);
     const st = nearestRoad(STREETS, j.z);
     if (!av || !st) return;
@@ -162,7 +167,6 @@ function buildSuspension(net: Network): Suspension {
       { x: j.x - a, z: j.z + b },
     ];
     out.poles.push(...corners);
-    const inside = net.edges.filter((e) => e.junction === jid);
     // a square of spans around the junction carries the wires that run straight through
     const acrossAvenue: number[] = [];
     const acrossStreet: number[] = [];
@@ -251,7 +255,15 @@ function buildCableGeometry(cables: V3[][]): THREE.BufferGeometry {
   return g;
 }
 
-export function Wires({ net }: { net: Network }) {
+function WireChunk({ net, x, z }: { net: Network; x: number; z: number }) {
+  const ref = useRef<THREE.Group>(null);
+  const { weather, quality } = useUi();
+  useFrame(({ camera }) => {
+    if (!ref.current) return;
+    const dx = Math.max(0, Math.abs(camera.position.x - x) - TILE_W);
+    const dz = Math.max(0, Math.abs(camera.position.z - z) - TILE_H);
+    ref.current.visible = dx * dx + dz * dz < (viewRange(weather, quality) + 20) ** 2;
+  });
   const { wires, poles, cables, hangers, insulators, curvePieces } = useMemo(() => {
     const sus = buildSuspension(net);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x3d4a45, metalness: 0.6, roughness: 0.5 });
@@ -313,13 +325,37 @@ export function Wires({ net }: { net: Network }) {
     return { wires: wireMesh, poles: polesMesh, cables: cableMesh, hangers: hangMesh, insulators: insMesh, curvePieces: pieceMesh };
   }, [net]);
   return (
-    <>
+    <group ref={ref}>
       <primitive object={wires} />
       <primitive object={cables} />
       <primitive object={poles} />
       <primitive object={hangers} />
       <primitive object={insulators} />
       <primitive object={curvePieces} />
-    </>
+    </group>
   );
+}
+
+/** Draw only nearby wire districts rather than the entire enlarged network every frame. */
+export function Wires({ net }: { net: Network }) {
+  const chunks = useMemo(() => {
+    const groups = new Map<string, { x: number; z: number; edges: Network["edges"] }>();
+    for (const e of net.edges) {
+      const mid = e.pts[Math.floor(e.pts.length / 2)];
+      const j = net.junctions[e.junction];
+      const p = j ?? mid;
+      if (!p) continue;
+      const ix = Math.round(p.x / TILE_W);
+      const iz = Math.round(p.z / TILE_H);
+      const key = `${ix}:${iz}`;
+      let chunk = groups.get(key);
+      if (!chunk) {
+        chunk = { x: ix * TILE_W, z: iz * TILE_H, edges: [] };
+        groups.set(key, chunk);
+      }
+      chunk.edges.push(e);
+    }
+    return [...groups.entries()].map(([key, c]) => ({ key, x: c.x, z: c.z, net: { ...net, edges: c.edges } }));
+  }, [net]);
+  return <>{chunks.map((c) => <WireChunk key={c.key} net={c.net} x={c.x} z={c.z} />)}</>;
 }
