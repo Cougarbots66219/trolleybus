@@ -145,3 +145,20 @@ describe("wire network", () => {
     expect(turns).toBeGreaterThan(0);
   });
 });
+
+describe("bus steering", () => {
+  it("turns a full circle at walking pace within a 6 m radius", () => {
+    const b = parked();
+    b.pole.state = "down";
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (let t = 0; t < 40; t += DT) {
+      stepBus(b, net, { ...idle, throttle: b.v < 2 ? 1 : 0, steer: -1 }, DT);
+      if (t > 5) {
+        minX = Math.min(minX, b.x);
+        maxX = Math.max(maxX, b.x);
+      }
+    }
+    expect((maxX - minX) / 2).toBeLessThan(6);
+  });
+});
