@@ -5,10 +5,13 @@ import {
   type BusInput,
   HALF_WIDTH,
   ORIGIN_AHEAD,
+  type Gear,
   createBus,
+  dewire,
   lowerPoles,
   placeOnWire,
   restring,
+  selectGear,
   setSignal,
   stepBus,
   toggleDoors,
@@ -23,11 +26,12 @@ export const CAPACITY = 60;
 export const SHIFT_STOPS = 10;
 export const ON_TIME_BONUS = 8;
 export const PERFECT_STOP_BONUS = 5;
-export const DEWIRE_PENALTY = 20;
-export const CRASH_PENALTY = 40;
-export const JOLT_PENALTY = 3;
-export const TOW_PENALTY = 60;
-export const LEFT_BEHIND_PENALTY = 5;
+// Penalties are gentle on purpose, and the shift's earnings never drop below zero.
+export const DEWIRE_PENALTY = 5;
+export const CRASH_PENALTY = 10;
+export const TOW_PENALTY = 15;
+export const LEFT_BEHIND_PENALTY = 2;
+// Running late and rough driving cost nothing: being on time only earns a bonus.
 const BOARD_INTERVAL = 0.38;
 const FRONT_DOOR_AHEAD = ORIGIN_AHEAD + 5.1;
 
@@ -80,14 +84,13 @@ export interface Game {
   onTime: number;
   dewires: number;
   crashes: number;
-  jolts: number;
   carried: number;
   perfect: number;
   legTime: number;
   legAllowance: number;
   nav: Nav;
   navTimer: number;
-  cooldown: { crash: number; jolt: number };
+  cooldown: { crash: number; gear: number };
   toast: Toast | null;
   /** one-shot happenings for sound and effects; the scene drains this */
   fx: string[];
@@ -119,14 +122,23 @@ const NAMES = [
 const tmp: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 const wired = <T extends { wired: boolean }>(r: T[]) => r.filter((x) => x.wired);
 
-/** The overhead wires hang over the kerb-side lane of every wide road. */
-export function buildWireNetwork(): Network {
-  return buildNetwork(wired(AVENUES), wired(STREETS), (w) => (w >= 24 ? 8.6 : 5.5), 11);
+/** Takes money off the shift's earnings, never below zero. */
+function charge(g: Game, amount: number) {
+  g.earnings = Math.max(0, g.earnings - amount);
 }
 
-/** Cars keep to the lane next to the centre line. */
+/** How far the wires hang from the road's centre line: clear of the kerb, so corners stay over the road. */
+export const wireOffset = (w: number) => (w >= 24 ? 6.5 : 4);
+
+export function buildWireNetwork(): Network {
+  return buildNetwork(wired(AVENUES), wired(STREETS), wireOffset, 11);
+}
+
+const wide = (r: typeof AVENUES) => r.filter((x) => x.w >= 16);
+
+/** Cars keep to the lane next to the centre line of every wide road, wired or not. */
 export function buildTrafficNetwork(): Network {
-  return buildNetwork(wired(AVENUES), wired(STREETS), (w) => (w >= 24 ? 2.8 : 1.8), 5);
+  return buildNetwork(wide(AVENUES), wide(STREETS), (w) => (w >= 24 ? 2.8 : 1.6), 5);
 }
 
 function buildStops(net: Network): Stop[] {
@@ -166,12 +178,12 @@ function buildStops(net: Network): Stop[] {
   }
   // sign-post stops on the avenues
   const extra: [number, number, number][] = [
+    [-406, 40, 0],
+    [-388.8, 235, 2],
     [-226.9, 40, 0],
     [-215.9, 235, 2],
     [-54, 40, 0],
     [-36.8, 235, 2],
-    [226.9, 40, 2],
-    [215.9, 235, 0],
     [123.4, 235, 0],
     [134.4, 40, 2],
   ];
@@ -187,12 +199,12 @@ export function createGame(): Game {
   const bus = createBus(0, 0, 0);
   const stops = buildStops(net);
   // start eastbound on the main cross street, poles on the wire
-  const start = net.edges.find((e) => e.kind === "lane" && e.heading === 1 && Math.abs((e.pts[0]?.z ?? 0) - 4.7) < 0.5 && (e.pts[0]?.x ?? 0) < -150);
+  const start = net.edges.find((e) => e.kind === "lane" && e.heading === 1 && Math.abs((e.pts[0]?.z ?? 0) - (-3.9 + wireOffset(24))) < 0.5 && (e.pts[0]?.x ?? 0) < -150 && (e.pts[0]?.x ?? 0) > -260);
   placeOnWire(bus, net, start?.id ?? 0, 3);
   const g: Game = {
     net,
     bus,
-    traffic: createTraffic(buildTrafficNetwork(), 26),
+    traffic: createTraffic(buildTrafficNetwork(), 44),
     stops,
     phase: "menu",
     clock: 0,
@@ -207,14 +219,13 @@ export function createGame(): Game {
     onTime: 0,
     dewires: 0,
     crashes: 0,
-    jolts: 0,
     carried: 0,
     perfect: 0,
     legTime: 0,
     legAllowance: 0,
     nav: { path: null, offWire: false, nextKind: null, nextDist: 0, switchDist: Infinity, switchSet: null },
     navTimer: 0,
-    cooldown: { crash: 0, jolt: 0 },
+    cooldown: { crash: 0, gear: 0 },
     toast: null,
     fx: [],
   };
@@ -293,7 +304,7 @@ function setActiveStop(g: Game, id: number) {
   g.legTime = 0;
   updateNav(g);
   // a relaxed city timetable: about 12 mph door to door, plus time to load
-  g.legAllowance = Math.round((g.nav.path?.dist ?? 300) / 5.4 + 25);
+  g.legAllowance = Math.round((g.nav.path?.dist ?? 300) / 4.5 + 40);
   const st = g.stops[id];
   if (st) st.waiting = Math.max(st.waiting, 2 + Math.floor(Math.random() * 8));
 }
@@ -306,7 +317,6 @@ export function startShift(g: Game) {
   g.onTime = 0;
   g.dewires = 0;
   g.crashes = 0;
-  g.jolts = 0;
   g.carried = 0;
   g.perfect = 0;
   g.recent = [];
@@ -335,12 +345,10 @@ function completeStop(g: Game, leftBehind: boolean) {
     g.earnings += ON_TIME_BONUS;
     note = `On time +$${ON_TIME_BONUS}`;
   } else {
-    const fine = Math.min(15, Math.round(late * 0.25));
-    g.earnings -= fine;
-    note = `${Math.round(late)} s late −$${fine}`;
+    note = "Stop served";
   }
   if (leftBehind) {
-    g.earnings -= LEFT_BEHIND_PENALTY;
+    charge(g, LEFT_BEHIND_PENALTY);
     note += ` · passengers left behind −$${LEFT_BEHIND_PENALTY}`;
   }
   g.fx.push("chime");
@@ -373,7 +381,7 @@ function stepService(g: Game, dt: number) {
   const right = (mx - st.x) * -st.dirZ + (mz - st.z) * st.dirX;
   g.curbGap = st.curb - right - HALF_WIDTH;
   const aligned = fx * st.dirX + fz * st.dirZ > 0.92;
-  g.inZone = aligned && along > -9 && along < 5 && g.curbGap < 3.4 && g.curbGap > -1.5;
+  g.inZone = aligned && along > -9 && along < 5 && g.curbGap < 4.6 && g.curbGap > -1.5;
 
   const started = sv.state !== "idle";
   if (g.inZone && b.doorsOpen && b.doors > 0.95) {
@@ -429,15 +437,20 @@ function handleEvents(g: Game) {
     g.fx.push(ev);
     switch (ev) {
       case "dewire":
+        if (b.pole.cause === "manual") {
+          // the driver pulled the poles off on purpose: no fine, and it does not count against the shift
+          say(g, "Poles pulled off the wire. Stop under the wires and press R to restring.", "info", 6);
+          break;
+        }
         g.dewires++;
-        g.earnings -= DEWIRE_PENALTY;
+        charge(g, DEWIRE_PENALTY);
         say(g, `${CAUSE_TEXT[b.pole.cause ?? "lost"] ?? "Dewired!"} −$${DEWIRE_PENALTY}. Stop under the wires and press R.`, "bad", 7);
         break;
       case "crash":
         if (g.cooldown.crash <= 0) {
           g.crashes++;
-          g.earnings -= CRASH_PENALTY;
-          g.cooldown.crash = 2.5;
+          charge(g, CRASH_PENALTY);
+          g.cooldown.crash = 5;
           say(g, `Collision −$${CRASH_PENALTY}`, "bad");
         }
         break;
@@ -493,14 +506,12 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   stepBus(b, g.net, g.phase === "driving" ? input : { throttle: 0, brake: 1, steer: 0, handbrake: true }, dt, carCircles);
   handleEvents(g);
   g.cooldown.crash -= dt;
-  g.cooldown.jolt -= dt;
+  g.cooldown.gear -= dt;
   if (g.phase !== "driving") return;
   g.legTime += dt;
-  if (g.passengers > 0 && g.cooldown.jolt <= 0 && (Math.abs(b.accelLong) > 3.4 || Math.abs(b.accelLat) > 2.9)) {
-    g.jolts++;
-    g.earnings -= JOLT_PENALTY;
-    g.cooldown.jolt = 4;
-    say(g, `Rough ride! Passengers thrown about −$${JOLT_PENALTY}`, "bad", 3);
+  if (b.gear === 0 && input.throttle > 0.1 && g.cooldown.gear <= 0) {
+    g.cooldown.gear = 4;
+    say(g, "The bus is in neutral. Shift to D (X) to drive.", "info", 3);
   }
   stepService(g, dt);
   g.navTimer -= dt;
@@ -532,6 +543,27 @@ export function actionPoles(g: Game) {
   } else actionRestring(g);
 }
 
+const GEAR_NAME = { "-1": "R: reverse", "0": "N: neutral", "1": "D: drive" } as const;
+
+/** Moves the gear selector; the bus must be stopped. */
+export function actionGear(g: Game, gear: Gear) {
+  if (gear === g.bus.gear) return;
+  if (selectGear(g.bus, gear)) say(g, `Gear ${GEAR_NAME[`${gear}`]}`, "info", 2);
+  else say(g, "Stop the bus before changing gear.", "bad", 3);
+}
+
+/** Z / X: one step down (towards R) or up (towards D). */
+export function actionShift(g: Game, dir: -1 | 1) {
+  const next = Math.max(-1, Math.min(1, g.bus.gear + dir)) as Gear;
+  actionGear(g, next);
+}
+
+/** V: pull the poles off the wire on purpose, at any speed. Free of charge. */
+export function actionDewire(g: Game) {
+  if (g.bus.pole.state === "wire") dewire(g.bus, "manual");
+  else say(g, "The poles are already off the wire.", "info", 2.5);
+}
+
 export function actionSignal(g: Game, s: Signal) {
   setSignal(g.bus, s);
   updateNav(g);
@@ -547,7 +579,7 @@ export function actionTow(g: Game) {
   b.doors = 0;
   placeOnWire(b, g.net, n.edge, Math.max(2, Math.min((e?.len ?? 20) - 25, n.s)));
   b.battery = Math.max(b.battery, 0.35);
-  if (g.phase === "driving") g.earnings -= TOW_PENALTY;
+  if (g.phase === "driving") charge(g, TOW_PENALTY);
   g.fx.push("contact");
   say(g, `Towed back to the wires −$${TOW_PENALTY}`, "bad");
   updateNav(g);
@@ -558,6 +590,6 @@ export function rating(g: Game): number {
   let r = (g.onTime / g.served) * 2;
   r += g.dewires === 0 ? 1 : g.dewires <= 2 ? 0.5 : 0;
   r += g.crashes === 0 ? 1 : g.crashes <= 1 ? 0.5 : 0;
-  r += g.jolts <= 1 ? 1 : g.jolts <= 4 ? 0.5 : 0;
+  r += 1;
   return Math.round(r * 2) / 2;
 }

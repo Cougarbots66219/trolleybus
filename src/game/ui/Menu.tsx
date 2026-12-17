@@ -8,11 +8,12 @@ import { type TimeOfDay, type Weather, getGame, setUi, useUi } from "../store";
 
 const BEST_KEY = "trolleybus-best-earnings";
 const KEYS: [string, string][] = [
-  ["W / S", "Power / brake (press S again once stopped to reverse)"],
+  ["W / S", "Power / brake"],
+  ["Z / X", "Gear down / up: R · N · D (stop first)"],
   ["A / D", "Steer"],
   ["Q / E", "Turn signal: also sets the wire switch ahead"],
   ["F", "Doors"],
-  ["R", "Restring the poles after a dewire"],
+  ["V · R", "Dewire on purpose · restring the poles"],
   ["P", "Lower / raise the poles (battery running)"],
   ["C", "Camera: chase, driver, poles, overhead"],
   ["Space · H · T", "Handbrake · horn · tow to the wires"],
@@ -112,7 +113,6 @@ export function Menu() {
                   ["Perfect stops", String(g.perfect)],
                   ["Dewires", String(g.dewires)],
                   ["Collisions", String(g.crashes)],
-                  ["Rough rides", String(g.jolts)],
                 ] as const
               ).map(([k, v]) => (
                 <div key={k}>

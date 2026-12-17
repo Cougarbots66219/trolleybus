@@ -21,6 +21,7 @@ export function installDebug() {
     setUi,
     dewire: () => dewire(g.bus, "swing"),
     place: (edge: number, s: number) => placeOnWire(g.bus, g.net, edge, s),
+    gear: (gear: -1 | 0 | 1) => rules.actionGear(g, gear),
     /** Advance the simulation by fixed steps, with an optional held input. */
     sim(seconds: number, held: Partial<BusInput> = {}) {
       const inp: BusInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, ...held };

@@ -92,7 +92,7 @@ describe("trolley poles", () => {
     const b = startOnLane();
     drive(b, net, 3, 6, false);
     // knock the poles off by reversing the state directly through a hard swerve
-    for (let t = 0; t < 12 && b.pole.state === "wire"; t += DT) stepBus(b, net, { throttle: 0.6, brake: 0, steer: 1, handbrake: false }, DT);
+    for (let t = 0; t < 12 && b.pole.state === "wire"; t += DT) stepBus(b, net, { throttle: 0.6, brake: 0, steer: -1, handbrake: false }, DT);
     for (let t = 0; t < 8; t += DT) stepBus(b, net, { ...idle, brake: 1 }, DT);
     expect(b.pole.state).toBe("retrieved");
     // far from any wire: refuse

@@ -9,8 +9,9 @@ import { BusView } from "./scene/BusView";
 import { CameraRig } from "./scene/CameraRig";
 import { City } from "./scene/City";
 import { Rain, Sparks, StopsLayer, TrafficView } from "./scene/Extras";
+import { WireCam } from "./scene/WireCam";
 import { Wires } from "./scene/Wires";
-import { actionDoors, actionPoles, actionRestring, actionSignal, actionTow, stepGame } from "./sim/game";
+import { actionDewire, actionDoors, actionGear, actionPoles, actionRestring, actionShift, actionSignal, actionTow, stepGame } from "./sim/game";
 import { frameFx, getGame, getUi, input, nextCamera, setUi, useUi } from "./store";
 import { Hud } from "./ui/Hud";
 import { Menu } from "./ui/Menu";
@@ -68,6 +69,12 @@ function useKeyboard() {
       if (e.code === "KeyR") actionRestring(g);
       if (e.code === "KeyP") actionPoles(g);
       if (e.code === "KeyT") actionTow(g);
+      if (e.code === "KeyV") actionDewire(g);
+      if (e.code === "KeyZ") actionShift(g, -1);
+      if (e.code === "KeyX") actionShift(g, 1);
+      if (e.code === "Digit1") actionGear(g, -1);
+      if (e.code === "Digit2") actionGear(g, 0);
+      if (e.code === "Digit3") actionGear(g, 1);
     };
     const up = (e: KeyboardEvent) => {
       held.delete(e.code);
@@ -123,6 +130,7 @@ export default function Game() {
         <Sparks />
         <Rain />
         <CameraRig />
+        <WireCam />
       </Canvas>
       <Hud />
       <Menu />

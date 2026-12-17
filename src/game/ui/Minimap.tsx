@@ -4,7 +4,7 @@ import { ORIGIN_AHEAD } from "../sim/bus";
 import { AVENUES, BOUNDS, STREETS } from "../sim/world";
 import { getGame } from "../store";
 
-const W = 172;
+const W = 200;
 const SCALE = W / (BOUNDS.maxX - BOUNDS.minX);
 const H = Math.round((BOUNDS.maxZ - BOUNDS.minZ) * SCALE);
 

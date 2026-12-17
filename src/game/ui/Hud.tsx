@@ -3,8 +3,9 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { startAudio } from "../audio";
 import { CURVE_WARN_SPEED, WARN_SWING } from "../sim/bus";
-import { CAPACITY, SHIFT_STOPS, actionDoors, actionPoles, actionRestring, actionSignal, type Game } from "../sim/game";
+import { CAPACITY, SHIFT_STOPS, actionDewire, actionDoors, actionGear, actionPoles, actionRestring, actionSignal, type Game } from "../sim/game";
 import { getGame, input, nextCamera, useUi } from "../store";
+import { isTouch, wireCamRect } from "../wirecam";
 import { Minimap } from "./Minimap";
 
 const MPH = 2.23694;
@@ -23,7 +24,7 @@ function read(g: Game) {
   return {
     phase: g.phase,
     mph: Math.round(Math.abs(b.v) * MPH),
-    gear: b.gear === -1 ? "R" : Math.abs(b.v) < 0.05 && b.motor === 0 ? "N" : "D",
+    gear: b.gear,
     power: b.power,
     pole: b.pole.state,
     battery: b.battery,
@@ -68,6 +69,35 @@ function TurnIcon({ kind, className }: { kind: string | null; className?: string
   return <ArrowUp className={className} />;
 }
 
+const GEARS = [
+  [-1, "R", "Reverse"],
+  [0, "N", "Neutral"],
+  [1, "D", "Drive"],
+] as const;
+
+/** The driver's gear selector: tap R, N or D at a standstill. */
+function GearSelector({ gear }: { gear: number }) {
+  return (
+    <div role="group" aria-label="Gear selector" className="pointer-events-auto flex overflow-hidden rounded-md border border-border">
+      {GEARS.map(([value, letter, name]) => (
+        <button
+          key={letter}
+          type="button"
+          aria-label={name}
+          aria-pressed={gear === value}
+          onClick={(e) => {
+            actionGear(getGame(), value);
+            e.currentTarget.blur();
+          }}
+          className={`h-8 w-8 font-mono text-base font-semibold transition-colors ${gear === value ? (value === -1 ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground") : "bg-card text-muted-foreground hover:bg-accent"}`}
+        >
+          {letter}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const panel = "rounded-lg border border-border bg-card backdrop-blur-md shadow-lg";
 
 function Hold({ label, on, className = "", children }: { label: string; on: (down: boolean) => void; className?: string; children: ReactNode }) {
@@ -97,7 +127,14 @@ export function Hud() {
     const id = window.setInterval(() => setS(read(getGame())), 100);
     return () => window.clearInterval(id);
   }, []);
+  const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight });
+  useEffect(() => {
+    const fit = () => setView({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
   if (s.phase !== "driving" || ui.paused) return null;
+  const cam = wireCamRect(view.w, view.h, isTouch());
   const g = getGame();
 
   const dewired = s.pole === "flying" || s.pole === "retrieved";
@@ -127,7 +164,7 @@ export function Hud() {
           <div className="font-display text-2xl font-semibold uppercase leading-tight tracking-wide text-primary sm:text-3xl">{s.stop}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-sm">
             <span>{s.pathDist >= 0 ? feet(s.pathDist) : "—"}</span>
-            <span className={s.left < 0 ? "text-destructive" : s.left < 15 ? "text-primary" : "text-success"}>{s.left < 0 ? `LATE ${clock(s.left)}` : `${clock(s.left)} left`}</span>
+            <span className={s.left < 0 ? "text-muted-foreground" : s.left < 15 ? "text-primary" : "text-success"}>{s.left < 0 ? "bonus missed" : `${clock(s.left)} for bonus`}</span>
           </div>
         </div>
         {s.pathDist >= 0 && (
@@ -154,6 +191,7 @@ export function Hud() {
       {/* compact readout for touch screens, where the dashboard makes way for the controls */}
       <div className={`${panel} absolute left-1/2 top-3 hidden -translate-x-1/2 items-center gap-3 px-3 py-1.5 font-mono text-sm font-semibold pointer-coarse:flex`}>
         <span>{s.mph} mph</span>
+        <GearSelector gear={s.gear} />
         <span className={s.pole === "wire" ? "text-line" : dewired ? "text-destructive" : "text-primary"}>{s.pole === "wire" ? "LINE" : POLE_LABEL[s.pole]}</span>
         <span className="text-muted-foreground">{Math.round(s.battery * 100)}%</span>
         <span className={s.earnings < 0 ? "text-destructive" : "text-success"}>${s.earnings.toFixed(0)}</span>
@@ -186,6 +224,13 @@ export function Hud() {
         )}
       </div>
 
+      {/* frame of the wire-camera monitor; the picture itself is drawn by the 3D view underneath */}
+      {ui.camera === "cockpit" && (
+        <div className="absolute rounded-md border-2 border-border shadow-lg" style={{ left: cam.x - 2, bottom: cam.y - 2, width: cam.w + 4, height: cam.h + 4 }}>
+          <span className="absolute left-1.5 top-1 rounded bg-background/70 px-1.5 text-[0.6rem] font-semibold uppercase tracking-[0.2em] text-line">Wire cam</span>
+        </div>
+      )}
+
       {/* dashboard */}
       <div className={`${panel} absolute bottom-3 left-3 w-60 p-3 pointer-coarse:hidden sm:bottom-4 sm:left-4 sm:w-72 sm:p-4`}>
         <div className="flex items-end justify-between">
@@ -195,7 +240,7 @@ export function Hud() {
           </div>
           <div className="flex items-center gap-2">
             <ArrowLeft className={`h-6 w-6 ${s.signal === -1 ? `text-success ${blink}` : "text-muted-foreground/40"}`} />
-            <span className="flex h-8 w-8 items-center justify-center rounded border border-border font-mono text-lg font-semibold">{s.gear}</span>
+            <GearSelector gear={s.gear} />
             <ArrowRight className={`h-6 w-6 ${s.signal === 1 ? `text-success ${blink}` : "text-muted-foreground/40"}`} />
           </div>
         </div>
@@ -231,6 +276,18 @@ export function Hud() {
           </dt>
           <dd className={`text-right font-mono font-semibold ${s.doors ? "text-primary" : ""}`}>{s.doors ? "OPEN" : "CLOSED"}</dd>
         </dl>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (s.pole === "wire") actionDewire(g);
+            else actionRestring(g);
+            e.currentTarget.blur();
+          }}
+          className="pointer-events-auto mt-3 flex w-full items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 py-1.5 text-sm font-semibold text-secondary-foreground transition-colors hover:bg-accent"
+        >
+          {s.pole === "wire" ? <ZapOff className="h-4 w-4" /> : <Zap className="h-4 w-4" />}
+          {s.pole === "wire" ? "Dewire (V)" : "Restring (R)"}
+        </button>
       </div>
 
       {/* shift */}
@@ -256,7 +313,7 @@ export function Hud() {
           </span>
         </div>
         <div className="mt-3 hidden border-t border-border pt-2 text-[0.7rem] leading-relaxed text-muted-foreground pointer-fine:block">
-          <b className="text-foreground">Q/E</b> signal · <b className="text-foreground">F</b> doors · <b className="text-foreground">R</b> restring
+          <b className="text-foreground">Z/X</b> gear · <b className="text-foreground">Q/E</b> signal · <b className="text-foreground">F</b> doors · <b className="text-foreground">V</b> dewire · <b className="text-foreground">R</b> restring
           <br />
           <b className="text-foreground">P</b> poles · <b className="text-foreground">C</b> camera · <b className="text-foreground">H</b> horn · <b className="text-foreground">Esc</b> menu
         </div>
@@ -278,6 +335,7 @@ export function Hud() {
               ["Signal left", "Q", () => actionSignal(g, -1)],
               ["Signal right", "E", () => actionSignal(g, 1)],
               ["Doors", "F", () => actionDoors(g)],
+              ["Dewire", "V", () => actionDewire(g)],
               ["Restring poles", "R", () => actionRestring(g)],
               ["Lower or raise poles", "P", () => actionPoles(g)],
             ] as const

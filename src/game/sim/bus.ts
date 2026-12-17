@@ -12,13 +12,17 @@ export const MAX_STEER = 0.78;
 export const STEER_RATE = 1.1;
 export const TOP_SPEED = 18; // 65 km/h on the wire
 export const BATTERY_TOP_SPEED = 8.3; // 30 km/h off the wire
-export const REVERSE_TOP_SPEED = 3;
+export const REVERSE_TOP_SPEED = 2; // below the speed at which backing up throws the poles off
 export const ACCEL = 1.35;
 export const BATTERY_ACCEL = 0.9;
 export const SERVICE_BRAKE = 2.6;
 export const HAND_BRAKE = 4.2;
 export const ROLL_DRAG = 0.07;
 export const AIR_DRAG = 0.0009;
+/** hitting something slower than this is a bump, not a collision */
+export const CRASH_SPEED = 2.5;
+/** the gear selector only moves below this speed */
+export const SHIFT_SPEED = 0.5;
 
 // ---- collector poles ------------------------------------------------------
 export const WIRE_HEIGHT = 5.7;
@@ -45,7 +49,8 @@ export const LOWER_TIME = 1.8;
 
 export type PoleState = "wire" | "flying" | "retrieved" | "lowering" | "down" | "restring";
 export type Signal = -1 | 0 | 1; // -1 left, 1 right
-export type DewireCause = "swing" | "lost" | "curve" | "switch" | "reverse";
+export type Gear = -1 | 0 | 1;
+export type DewireCause = "swing" | "lost" | "curve" | "switch" | "reverse" | "manual";
 
 export interface BusInput {
   throttle: number;
@@ -64,11 +69,8 @@ export interface Bus {
   /** signed speed along forward */
   v: number;
   steer: number;
-  gear: 1 | -1;
-  reverseTimer: number;
-  /** true while the brake is held from a press that began at a standstill */
-  reverseArmed: boolean;
-  brakeHeld: boolean;
+  /** the driver's direction selector: 1 = D, 0 = N, -1 = R; it only changes when the driver shifts */
+  gear: Gear;
   accelLong: number;
   accelLat: number;
   signal: Signal;
@@ -109,9 +111,6 @@ export function createBus(x: number, z: number, heading: number): Bus {
     v: 0,
     steer: 0,
     gear: 1,
-    reverseTimer: 0,
-    reverseArmed: false,
-    brakeHeld: false,
     accelLong: 0,
     accelLat: 0,
     signal: 0,
@@ -429,9 +428,13 @@ function collide(b: Bus, extra: readonly { x: number; z: number; r: number }[]) 
   const fx = fwdX(b);
   const fz = fwdZ(b);
   let hit = 0;
+  let sumX = 0;
+  let sumZ = 0;
   const push = (px: number, pz: number) => {
     b.x += px;
     b.z += pz;
+    sumX += px;
+    sumZ += pz;
     hit = Math.max(hit, Math.hypot(px, pz));
   };
   for (const off of CIRCLES) {
@@ -475,8 +478,11 @@ function collide(b: Bus, extra: readonly { x: number; z: number; r: number }[]) 
       if (d < min && d > 1e-4) push((dx / d) * (min - d), (dz / d) * (min - d));
     }
   }
-  if (hit > 0) {
-    if (Math.abs(b.v) > 1.6) b.events.push("crash");
+  // being nudged from behind or from the side must not hold the bus back: only driving into something does
+  const len = Math.hypot(sumX, sumZ);
+  const against = len > 1e-6 ? ((sumX * fx + sumZ * fz) / len) * Math.sign(b.v) : 0;
+  if (hit > 0 && against < -0.25) {
+    if (Math.abs(b.v) > CRASH_SPEED) b.events.push("crash");
     b.v *= 0.5;
     if (Math.abs(b.v) < 0.6) b.v *= 0.5;
   }
@@ -497,29 +503,9 @@ export function stepBus(
   else b.power = b.battery > 0.001 ? "battery" : "none";
   const interlock = b.doorsOpen || b.doors > 0.02 || busyPoles;
 
-  // --- direction selection: pressing the brake again once stopped engages reverse,
-  // so braking to a halt at a stop never rolls the bus backwards
-  let throttle = Math.max(0, Math.min(1, input.throttle));
+  // --- the brake only ever brakes; direction comes from the gear the driver selected
+  let throttle = b.gear === 0 ? 0 : Math.max(0, Math.min(1, input.throttle));
   let brake = Math.max(0, Math.min(1, input.brake));
-  const pressed = brake > 0.1;
-  if (pressed && !b.brakeHeld) b.reverseArmed = Math.abs(b.v) < 0.15;
-  if (!pressed) b.reverseArmed = false;
-  b.brakeHeld = pressed;
-  if (b.gear === 1) {
-    if (b.reverseArmed && Math.abs(b.v) < 0.15 && !interlock) {
-      b.reverseTimer += dt;
-      if (b.reverseTimer > 0.25) b.gear = -1;
-    } else b.reverseTimer = 0;
-  } else {
-    if (throttle > 0.1 && Math.abs(b.v) < 0.3) {
-      b.gear = 1;
-      b.reverseTimer = 0;
-    } else {
-      const t = throttle;
-      throttle = brake;
-      brake = t;
-    }
-  }
   if (interlock) {
     throttle = 0;
     brake = 1;
@@ -584,6 +570,15 @@ export function stepBus(
 export function setSignal(b: Bus, s: Signal) {
   b.signal = b.signal === s ? 0 : s;
   b.signalHeading = b.heading;
+}
+
+/** Moves the gear selector to D (1), N (0) or R (-1). Only works at a standstill. */
+export function selectGear(b: Bus, gear: Gear): boolean {
+  if (gear === b.gear) return true;
+  if (Math.abs(b.v) > SHIFT_SPEED) return false;
+  b.gear = gear;
+  b.events.push("gear");
+  return true;
 }
 
 /** Doors only move at a standstill. */

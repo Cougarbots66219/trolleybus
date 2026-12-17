@@ -71,6 +71,19 @@ function finish(e: Omit<Edge, "cum" | "len">): Edge {
   return { ...e, cum, len };
 }
 
+/** Wires keep at least this far out from the kerb corner they turn around. */
+export const KERB_MARGIN = 1;
+
+/**
+ * Largest radius of a right-turn arc, tangent to both lane lines, that stays KERB_MARGIN clear of the
+ * kerb corner; curbIn and curbOut are the distances from each lane line to its kerb.
+ */
+export function kerbClearRadius(curbIn: number, curbOut: number, margin = KERB_MARGIN): number {
+  const h = curbIn + curbOut - margin;
+  const d = h * h - (curbIn * curbIn + curbOut * curbOut - margin * margin);
+  return d <= 0 ? Math.max(1, h) : h + Math.sqrt(d);
+}
+
 /**
  * Builds lanes on the right-hand side of every listed road and, at every crossing,
  * a straight, a left and a right connection for each approach.
@@ -155,23 +168,38 @@ export function buildNetwork(
               { x: b.x, z: b.z },
             ];
           } else {
-            // corner where the two lane lines meet, then a rounded cubic through it
+            // corner where the two lane lines meet
             const din = dirOf(hin);
+            const dout = dirOf(hout);
             const cx = din.x !== 0 ? b.x : a.x;
             const cz = din.x !== 0 ? a.z : b.z;
+            const legA = Math.hypot(cx - a.x, cz - a.z);
+            const legB = Math.hypot(b.x - cx, b.z - cz);
+            let r = Math.min(legA, legB);
+            if (k === 3) {
+              // a right turn hugs the kerb corner: use the widest arc that still stays over the road
+              const roadIn = hin % 2 === 0 ? av : st;
+              const roadOut = hin % 2 === 0 ? st : av;
+              r = Math.min(r, kerbClearRadius(roadIn.w / 2 - laneOff(roadIn.w), roadOut.w / 2 - laneOff(roadOut.w)));
+            }
+            // straight in, a quarter circle of radius r, straight out
+            const t1 = { x: cx - din.x * r, z: cz - din.z * r };
+            const t2 = { x: cx + dout.x * r, z: cz + dout.z * r };
             const K = 0.5523;
-            const p1 = { x: a.x + (cx - a.x) * K, z: a.z + (cz - a.z) * K };
-            const p2 = { x: b.x + (cx - b.x) * K, z: b.z + (cz - b.z) * K };
-            pts = [];
+            const p1 = { x: t1.x + (cx - t1.x) * K, z: t1.z + (cz - t1.z) * K };
+            const p2 = { x: t2.x + (cx - t2.x) * K, z: t2.z + (cz - t2.z) * K };
+            pts = [{ x: a.x, z: a.z }];
             const N = 18;
             for (let s = 0; s <= N; s++) {
               const t = s / N;
               const u = 1 - t;
               pts.push({
-                x: u * u * u * a.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * b.x,
-                z: u * u * u * a.z + 3 * u * u * t * p1.z + 3 * u * t * t * p2.z + t * t * t * b.z,
+                x: u * u * u * t1.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * t2.x,
+                z: u * u * u * t1.z + 3 * u * u * t * p1.z + 3 * u * t * t * p2.z + t * t * t * t2.z,
               });
             }
+            pts.push({ x: b.x, z: b.z });
+            pts = pts.filter((q, i) => i === 0 || Math.hypot(q.x - (pts[i - 1]?.x ?? 0), q.z - (pts[i - 1]?.z ?? 0)) > 1e-4);
           }
           addEdge(a, b, kind, pts, hin, jid, 0);
         }
