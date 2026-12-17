@@ -8,10 +8,12 @@ const net = buildWireNetwork();
 const DT = 1 / 60;
 const idle: BusInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
-function startOnLane(): Bus {
+function startOnLane(nearSwitch = false): Bus {
   const lane = net.edges.find((e) => e.kind === "lane" && e.heading === 1 && e.len > 100 && (net.nodes[e.to]?.out.length ?? 0) === 3);
+  if (!lane) throw new Error("no lane with a three-way switch");
   const b = createBus(0, 0, 0);
-  placeOnWire(b, net, lane?.id ?? 0, 5);
+  // Wired roads are farther apart now; switch tests must start near the junction.
+  placeOnWire(b, net, lane.id, nearSwitch ? lane.len - 100 : 5);
   return b;
 }
 
@@ -63,7 +65,7 @@ describe("trolley poles", () => {
   });
 
   it("follow the switch set by the turn signal and take the curve", () => {
-    const b = startOnLane();
+    const b = startOnLane(true);
     setSignal(b, -1);
     // corner wires are taken slowly
     drive(b, net, 90, 3.5, true);
@@ -74,7 +76,7 @@ describe("trolley poles", () => {
   });
 
   it("dewire when the switch is set for a turn but the bus drives straight on", () => {
-    const b = startOnLane();
+    const b = startOnLane(true);
     setSignal(b, 1);
     drive(b, net, 60, 6, false);
     expect(b.pole.lastSwitch).toBe("right");
@@ -82,7 +84,7 @@ describe("trolley poles", () => {
   });
 
   it("dewire when a curve is taken too fast", () => {
-    const b = startOnLane();
+    const b = startOnLane(true);
     setSignal(b, -1);
     drive(b, net, 60, 10.5, true);
     expect(b.pole.cause === "curve" || b.pole.cause === "swing" || b.pole.cause === "lost").toBe(true);

@@ -26,9 +26,13 @@ export const BOUNDS = {
   maxZ: lastZ * TILE_H + TILE_H / 2 + 8,
 };
 
-/** Only these roads carry overhead wires: a sparse grid of trunk roads across the whole city. */
-export const WIRED_AVENUES = TILES_X.flatMap((ix) => [tileX(ix, -45.4), ...(ix % 3 === 0 ? [tileX(ix, 128.9)] : [])]).sort((a, b) => a - b);
-export const WIRED_STREETS = TILES_Z.map((iz) => tileZ(iz, -3.9)).sort((a, b) => a - b);
+/** Keep widely spaced trunk roads, including both ends so lines still cross the full city. */
+function spacedRoads(roads: number[], count: number): number[] {
+  return roads.filter((_, i) => Array.from({ length: count }, (_, k) => Math.round(k * (roads.length - 1) / (count - 1))).includes(i));
+}
+/** Half as many wired roads as the previous grid; all other roads remain drivable. */
+export const WIRED_AVENUES = spacedRoads(TILES_X.flatMap((ix) => [tileX(ix, -45.4), ...(ix % 3 === 0 ? [tileX(ix, 128.9)] : [])]).sort((a, b) => a - b), 8);
+export const WIRED_STREETS = spacedRoads(TILES_Z.map((iz) => tileZ(iz, -3.9)).sort((a, b) => a - b), 5);
 const isWired = (list: number[], c: number) => list.some((w) => Math.abs(w - c) < 0.01);
 
 export interface RoadSpec {

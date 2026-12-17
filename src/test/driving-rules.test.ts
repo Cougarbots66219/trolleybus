@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type BusInput, createBus, placeOnWire, selectGear, stepBus } from "@/game/sim/bus";
 import { DEWIRE_PENALTY, TOW_PENALTY, actionDewire, actionTow, buildWireNetwork, createGame, startShift, stepGame, turnBack } from "@/game/sim/game";
 import { dewire } from "@/game/sim/bus";
-import { AVENUES, STREETS, TILES_X, TILES_Z, TILE_W, TILE_H, BOUNDS, tileX, tileZ } from "@/game/sim/world";
+import { AVENUES, STREETS, WIRED_AVENUES, WIRED_STREETS, TILES_X, TILES_Z, TILE_W, TILE_H, BOUNDS, tileX, tileZ } from "@/game/sim/world";
 import { KERB_MARGIN } from "@/game/sim/network";
 
 const net = buildWireNetwork();
@@ -114,7 +114,23 @@ describe("wire network", () => {
   it("stays sparse: the first version wired 60% of the roads, and at least 40% of that had to go", () => {
     const share = roadLength(true) / roadLength(false);
     expect(share).toBeLessThan(0.36);
-    expect(share).toBeGreaterThan(0.12);
+    expect(share).toBeGreaterThan(0.06);
+  });
+  it("halves the wired roads while keeping all three bus lines connected", () => {
+    expect(WIRED_AVENUES).toHaveLength(8);
+    expect(WIRED_STREETS).toHaveLength(5);
+    const g = createGame();
+    expect(g.lines).toHaveLength(3);
+    for (const line of g.lines) {
+      expect(line.path.length).toBeGreaterThan(0);
+      line.path.forEach((id, i) => {
+        const edge = g.net.edges[id];
+        const next = g.net.edges[line.path[(i + 1) % line.path.length] ?? -1];
+        expect(edge).toBeDefined();
+        expect(next).toBeDefined();
+        expect(edge?.to).toBe(next?.from);
+      });
+    }
   });
   it("builds corners from straight pieces joined by short curve pieces", () => {
     for (const e of net.edges) {
