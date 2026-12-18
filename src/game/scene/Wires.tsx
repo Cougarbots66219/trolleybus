@@ -131,20 +131,31 @@ function buildSuspension(net: Network): Suspension {
 
   // spans along the blocks, every ~30 m, skipping the mouths of side streets
   for (const e of net.edges) {
-    if (e.kind !== "lane" || e.heading > 1) continue;
-    const onAvenue = e.heading === 0;
+    if (e.kind !== "lane") continue;
+    const onAvenue = e.heading % 2 === 0;
     const start = e.pts[0];
     if (!start) continue;
     const road = nearestRoad(onAvenue ? AVENUES : STREETS, onAvenue ? start.x : start.z);
     if (!road) continue;
-    const off = Math.abs((onAvenue ? start.x : start.z) - road.c);
+    // where this lane's wires hang across the road; a turning loop has wires one way only
+    const own = (onAvenue ? start.x : start.z) - road.c;
+    pointAt(e, e.len / 2, s);
+    const mid = onAvenue ? s.z : s.x;
+    const twin = net.edges.some((o) => {
+      const p = o.pts[0];
+      const q = o.pts[o.pts.length - 1];
+      if (o.kind !== "lane" || o.heading !== (e.heading + 2) % 4 || !p || !q) return false;
+      return Math.abs((onAvenue ? p.x : p.z) - road.c + own) < 0.5 && Math.abs(((onAvenue ? p.z + q.z : p.x + q.x) / 2) - mid) < 2;
+    });
+    if (twin && e.heading > 1) continue;
+    const wires = twin ? [-own - POLE_SPACING, -own + POLE_SPACING, own - POLE_SPACING, own + POLE_SPACING] : [own - POLE_SPACING, own + POLE_SPACING];
     const reach = road.w / 2 + POLE_BACK;
     const count = Math.max(1, Math.round(e.len / 30));
     for (let i = 0; i < count; i++) {
       pointAt(e, ((i + 0.5) / count) * e.len, s);
       const along = onAvenue ? s.z : s.x;
       if ((onAvenue ? STREETS : AVENUES).some((r) => Math.abs(along - r.c) < r.w / 2 + 1.5)) continue;
-      addSpan(out, onAvenue, along, road.c, reach, [-off - POLE_SPACING, -off + POLE_SPACING, off - POLE_SPACING, off + POLE_SPACING]);
+      addSpan(out, onAvenue, along, road.c, reach, wires);
       for (const u of [-reach, reach]) {
         out.poles.push(onAvenue ? { x: road.c + u, z: along } : { x: along, z: road.c + u });
       }

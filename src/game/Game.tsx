@@ -9,6 +9,7 @@ import { BusView } from "./scene/BusView";
 import { CameraRig } from "./scene/CameraRig";
 import { City } from "./scene/City";
 import { Rain, Sparks, StopsLayer, TrafficView } from "./scene/Extras";
+import { StopLights } from "./scene/StopLights";
 import { StreetSigns } from "./scene/StreetSigns";
 import { WireCam } from "./scene/WireCam";
 import { Wires } from "./scene/Wires";
@@ -123,6 +124,7 @@ export default function Game() {
         <Wires net={net} />
         <StopsLayer />
         <StreetSigns />
+        <StopLights />
         <Suspense fallback={null}>
           <BusView />
         </Suspense>

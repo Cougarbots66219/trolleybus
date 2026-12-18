@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import { type BusInput, createBus, placeOnWire, selectGear, stepBus } from "@/game/sim/bus";
 import { DEWIRE_PENALTY, TOW_PENALTY, actionDewire, actionTow, buildWireNetwork, createGame, startShift, stepGame, turnBack } from "@/game/sim/game";
 import { dewire } from "@/game/sim/bus";
-import { AVENUES, STREETS, WIRED_AVENUES, WIRED_STREETS, TILES_X, TILES_Z, TILE_W, TILE_H, BOUNDS, tileX, tileZ } from "@/game/sim/world";
+import { AVENUES, STREETS, TILES_X, TILES_Z, TILE_W, TILE_H, BOUNDS, tileX, tileZ } from "@/game/sim/world";
 import { KERB_MARGIN } from "@/game/sim/network";
+import { GREEN, RED, SIGNAL_CYCLE, YELLOW, lightAhead, signalOffset, signalState } from "@/game/sim/signals";
+import { createTraffic, stepTraffic } from "@/game/sim/traffic";
+import { buildTrafficNetwork } from "@/game/sim/game";
 import { NAMED_AVENUES, NAMED_STREETS } from "@/game/sim/streets";
 
 const net = buildWireNetwork();
@@ -106,22 +109,19 @@ describe("dewire button", () => {
 });
 
 describe("wire network", () => {
-  const roadLength = (wiredOnly: boolean) => {
-    const av = AVENUES.filter((r) => !wiredOnly || r.wired);
-    const st = STREETS.filter((r) => !wiredOnly || r.wired);
-    const span = (r: typeof av) => (r.length > 1 ? (r[r.length - 1]?.c ?? 0) - (r[0]?.c ?? 0) : 0);
-    return av.length * span(st) + st.length * span(av);
-  };
   it("stays sparse: the first version wired 60% of the roads, and at least 40% of that had to go", () => {
-    const share = roadLength(true) / roadLength(false);
-    expect(share).toBeLessThan(0.36);
-    expect(share).toBeGreaterThan(0.06);
+    const span = (r: typeof AVENUES) => (r[r.length - 1]?.c ?? 0) - (r[0]?.c ?? 0);
+    const allRoads = AVENUES.length * span(STREETS) + STREETS.length * span(AVENUES);
+    // every wired road carries a wire each way
+    const wiredRoads = net.edges.filter((e) => e.kind === "lane" || e.kind === "straight").reduce((sum, e) => sum + e.len, 0) / 2;
+    expect(wiredRoads / allRoads).toBeLessThan(0.36);
+    expect(wiredRoads).toBeGreaterThan(10000);
   });
-  it("halves the wired roads while keeping all three bus lines connected", () => {
-    expect(WIRED_AVENUES).toHaveLength(8);
-    expect(WIRED_STREETS).toHaveLength(5);
+  it("wires only the roads the lines run along, and keeps every line connected", () => {
     const g = createGame();
-    expect(g.lines).toHaveLength(3);
+    expect(g.lines).toHaveLength(7);
+    const used = new Set(g.lines.flatMap((l) => l.path));
+    for (const e of g.net.edges) if (e.kind === "lane") expect(used.has(e.id)).toBe(true);
     for (const line of g.lines) {
       expect(line.path.length).toBeGreaterThan(0);
       line.path.forEach((id, i) => {
@@ -148,7 +148,7 @@ describe("wire network", () => {
     }
   });
   it("keeps every right-turn wire over the road, clear of the kerb corner", () => {
-    const roads = (list: typeof AVENUES) => list.filter((r) => r.wired);
+    const roads = (list: typeof AVENUES) => list;
     let turns = 0;
     for (const e of net.edges) {
       if (e.kind !== "right") continue;
@@ -252,6 +252,95 @@ describe("bus lines", () => {
     startShift(g);
     expect(g.activeStop).toBe(line.tripEnd[0] + 1);
     expect(g.tripEnd).toBe(line.stops.length - 1);
+  });
+});
+
+describe("Muni-style lines", () => {
+  it("are long and thin: out along one main road and back along the same road", () => {
+    for (const line of createGame(0).lines) {
+      const xs = line.stops.map((s) => s.x);
+      const zs = line.stops.map((s) => s.z);
+      const w = Math.max(...xs) - Math.min(...xs);
+      const h = Math.max(...zs) - Math.min(...zs);
+      expect(Math.max(w, h)).toBeGreaterThan(2000);
+      expect(Math.min(w, h)).toBeLessThan(400);
+      expect(Math.max(w, h) / Math.max(1, Math.min(w, h))).toBeGreaterThan(5);
+      // the trip back runs along the same corridor as the trip out
+      const out = line.stops.filter((s) => s.trip === 0);
+      for (const s of line.stops.filter((s) => s.trip === 1)) expect(Math.min(...out.map((o) => Math.hypot(o.x - s.x, o.z - s.z)))).toBeLessThan(450);
+      expect(line.stops.filter((s) => s.trip === 0).length).toBeGreaterThanOrEqual(8);
+    }
+  });
+  it("turn several times on the way instead of running dead straight", () => {
+    const g = createGame(0);
+    for (const line of g.lines) {
+      const out = line.path.slice(0, line.index.get(line.stops[line.tripEnd[0]]?.edge ?? -1) ?? 0);
+      const turns = out.filter((id) => ["left", "right"].includes(g.net.edges[id]?.kind ?? "")).length;
+      expect(turns).toBeGreaterThanOrEqual(8);
+    }
+  });
+  it("are called after the main road they run along", () => {
+    for (const line of createGame(0).lines) expect(line.stops[0]?.name.startsWith(line.def.name)).toBe(true);
+  });
+});
+
+describe("stoplights", () => {
+  it("never show green or yellow both ways at once, and give each way its turn", () => {
+    const seen = new Set<number>();
+    for (let t = 0; t < SIGNAL_CYCLE; t += 0.1) {
+      const avenue = signalState(t, 5, true);
+      const street = signalState(t, 5, false);
+      expect(avenue === RED || street === RED).toBe(true);
+      seen.add(avenue * 10 + street);
+    }
+    expect(seen.has(GREEN * 10 + RED)).toBe(true);
+    expect(seen.has(RED * 10 + GREEN)).toBe(true);
+    expect(seen.has(YELLOW * 10 + RED)).toBe(true);
+  });
+  it("hold cars at a red light and let them go on green", () => {
+    const tnet = buildTrafficNetwork();
+    const traffic = createTraffic(tnet, 1);
+    const car = traffic.cars[0];
+    const lane = tnet.edges.find((e) => e.kind === "lane" && e.heading === 1 && e.len > 60 && (tnet.nodes[e.to]?.out.length ?? 0) > 0);
+    if (!car || !lane) throw new Error("no car or lane");
+    const junction = tnet.edges[tnet.nodes[lane.to]?.out[0] ?? -1]?.junction ?? -1;
+    const offset = traffic.offsets[junction] ?? 0;
+    // a moment when the street's light has just turned red
+    let red = 0;
+    while (signalState(red, offset, false) !== RED || signalState(red - 0.1, offset, false) === RED) red += 0.1;
+    car.edge = lane.id;
+    car.s = lane.len - 30;
+    car.v = 8;
+    car.next = -1;
+    for (let t = 0; t < 12; t += DT) stepTraffic(traffic, DT, [], red + t);
+    expect(car.edge).toBe(lane.id);
+    expect(car.v).toBeLessThan(0.1);
+    let green = red;
+    while (signalState(green, offset, false) !== GREEN) green += 0.1;
+    for (let t = 0; t < 8; t += DT) stepTraffic(traffic, DT, [], green + t);
+    expect(car.edge).not.toBe(lane.id);
+  });
+  it("only warn a driver who runs a red light: no money is taken", () => {
+    const g = createGame(0);
+    g.traffic.cars = [];
+    startShift(g);
+    g.earnings = 50;
+    const lane = g.net.edges.find((e) => e.kind === "lane" && e.heading === 1 && e.len > 80);
+    if (!lane) throw new Error("no lane");
+    placeOnWire(g.bus, g.net, lane.id, lane.len - 40);
+    const ahead = lightAhead(g.bus.x + 8.6, g.bus.z, 1, 0, 0);
+    if (!ahead) throw new Error("no stoplight ahead");
+    // find the crossing's cycle and start the clock while its street light is red
+    const end = lane.pts[lane.pts.length - 1];
+    const cross = g.traffic.net.junctions.filter((j) => Math.abs(j.z - (end?.z ?? 0)) < 12 && j.x > (end?.x ?? 0)).sort((p, q) => p.x - q.x)[0];
+    if (!cross) throw new Error("no crossing");
+    let t0 = 0;
+    while (signalState(t0, signalOffset(cross.x, cross.z), false) !== RED || signalState(t0 - 0.1, signalOffset(cross.x, cross.z), false) === RED) t0 += 0.1;
+    g.clock = t0 + 2;
+    for (let t = 0; t < 10 && g.redLights === 0; t += DT) stepGame(g, { ...idle, throttle: 1 }, DT);
+    expect(g.redLights).toBe(1);
+    expect(g.light).not.toBeNull();
+    expect(g.earnings).toBe(50);
   });
 });
 

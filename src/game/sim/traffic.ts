@@ -1,6 +1,7 @@
 // Background traffic: cars follow the inner lanes, queue behind each other and the bus,
 // and take turns at junctions. Pure TypeScript.
 import { type Network, type Sample, pointAt } from "./network";
+import { RED, YELLOW, signalOffset, signalState } from "./signals";
 
 export interface Car {
   edge: number;
@@ -17,6 +18,8 @@ export interface Traffic {
   net: Network;
   cars: Car[];
   locks: { h: number; n: number }[];
+  /** when each crossing's stoplight starts its cycle */
+  offsets: number[];
 }
 
 const CRUISE = 10;
@@ -34,7 +37,7 @@ export function createTraffic(net: Network, count: number): Traffic {
     pointAt(e, s, tmp);
     cars.push({ edge: e.id, s, v: 0, next: -1, x: tmp.x, z: tmp.z, heading: Math.atan2(tmp.tx, tmp.tz), look: i });
   }
-  return { net, cars, locks: net.junctions.map(() => ({ h: -1, n: 0 })) };
+  return { net, cars, locks: net.junctions.map(() => ({ h: -1, n: 0 })), offsets: net.junctions.map((j) => signalOffset(j.x, j.z)) };
 }
 
 const FAR = 430;
@@ -73,7 +76,7 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
   }
 }
 
-export function stepTraffic(t: Traffic, dt: number, busPts: readonly { x: number; z: number }[]) {
+export function stepTraffic(t: Traffic, dt: number, busPts: readonly { x: number; z: number }[], clock = 0) {
   const { net, cars, locks } = t;
   for (const c of cars) {
     const e = net.edges[c.edge];
@@ -101,13 +104,17 @@ export function stepTraffic(t: Traffic, dt: number, busPts: readonly { x: number
     const lock = e.kind === "lane" && nextEdge ? locks[nextEdge.junction] : undefined;
     const mayEnter = !lock || lock.n === 0 || lock.h === e.heading;
     if (!mayEnter) gap = Math.min(gap, e.len - c.s - 0.6);
+    // wait at a red light, and at a yellow one when there is still room to stop
+    const light = e.kind === "lane" && nextEdge ? signalState(clock, t.offsets[nextEdge.junction] ?? 0, e.heading % 2 === 0) : undefined;
+    const toLine = e.len - c.s;
+    if (light === RED || (light === YELLOW && toLine > 2 + (c.v * c.v) / 8)) gap = Math.min(gap, toLine - 0.6);
     const limit = e.kind === "lane" ? CRUISE : TURN_SPEED;
     const want = gap <= 0 ? 0 : Math.min(limit, Math.sqrt(2 * 2.5 * gap));
     c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v));
     if (c.v < 0) c.v = 0;
     c.s += c.v * dt;
     if (c.s >= e.len) {
-      if (!nextEdge || !mayEnter) {
+      if (!nextEdge || !mayEnter || light === RED) {
         c.s = e.len - 0.01;
         c.v = 0;
       } else {

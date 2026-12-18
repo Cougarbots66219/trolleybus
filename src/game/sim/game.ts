@@ -19,8 +19,9 @@ import {
 } from "./bus";
 import { type Line, type Stop, buildLines } from "./lines";
 import { type Kind, type Network, type Path, buildNetwork, findPath, nearestOnNetwork } from "./network";
+import { GRID_AVENUES, GRID_STREETS, wiredLink } from "./routes";
+import { type LightAhead, RED, crossingAt, lightAhead, signalOffset, signalState } from "./signals";
 import { type Traffic, createTraffic, recycleTraffic, stepTraffic } from "./traffic";
-import { AVENUES, STREETS } from "./world";
 
 export type { Line, Stop } from "./lines";
 
@@ -82,6 +83,11 @@ export interface Game {
   onTime: number;
   dewires: number;
   crashes: number;
+  /** red lights driven through: the driver is only warned, it costs nothing */
+  redLights: number;
+  /** the next stoplight ahead of the bus, when it is on a road that has them */
+  light: LightAhead | null;
+  inCrossing: boolean;
   carried: number;
   perfect: number;
   legTime: number;
@@ -94,8 +100,6 @@ export interface Game {
   fx: string[];
 }
 
-const wired = <T extends { wired: boolean }>(r: T[]) => r.filter((x) => x.wired);
-
 /** Takes money off the shift's earnings, never below zero. */
 function charge(g: Game, amount: number) {
   g.earnings = Math.max(0, g.earnings - amount);
@@ -105,14 +109,13 @@ function charge(g: Game, amount: number) {
 export const wireOffset = (w: number) => (w >= 24 ? 6.5 : 4);
 
 export function buildWireNetwork(): Network {
-  return buildNetwork(wired(AVENUES), wired(STREETS), wireOffset, 11);
+  // crossings are listed for every wide road, but wires hang only along the lines
+  return buildNetwork(GRID_AVENUES, GRID_STREETS, wireOffset, 11, wiredLink);
 }
-
-const wide = (r: typeof AVENUES) => r.filter((x) => x.w >= 16);
 
 /** Cars keep to the lane next to the centre line of every wide road, wired or not. */
 export function buildTrafficNetwork(): Network {
-  return buildNetwork(wide(AVENUES), wide(STREETS), (w) => (w >= 24 ? 2.8 : 1.6), 5);
+  return buildNetwork(GRID_AVENUES, GRID_STREETS, (w) => (w >= 24 ? 2.8 : 1.6), 5);
 }
 
 interface City {
@@ -178,6 +181,9 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
     onTime: 0,
     dewires: 0,
     crashes: 0,
+    redLights: 0,
+    light: null,
+    inCrossing: false,
     carried: 0,
     perfect: 0,
     legTime: 0,
@@ -287,6 +293,7 @@ export function startShift(g: Game) {
   g.onTime = 0;
   g.dewires = 0;
   g.crashes = 0;
+  g.redLights = 0;
   g.carried = 0;
   g.perfect = 0;
   g.activeStop = -1;
@@ -436,6 +443,24 @@ function handleEvents(g: Game) {
   b.events.length = 0;
 }
 
+/** Watches the stoplights: tells the driver what the next one shows, and warns when a red one is run. */
+function stepLights(g: Game) {
+  const b = g.bus;
+  const fx = Math.sin(b.heading);
+  const fz = Math.cos(b.heading);
+  const x = b.x + fx * 8.6;
+  const z = b.z + fz * 8.6;
+  g.light = lightAhead(x, z, fx, fz, g.clock);
+  const crossing = crossingAt(x, z);
+  if (crossing && !g.inCrossing && b.v > 1) {
+    if (signalState(g.clock, signalOffset(crossing.x, crossing.z), Math.abs(fz) > Math.abs(fx)) === RED) {
+      g.redLights++;
+      say(g, "That light was red! Wait for green at the stoplights.", "bad", 5);
+    }
+  }
+  g.inCrossing = !!crossing;
+}
+
 const busPts = [
   { x: 0, z: 0 },
   { x: 0, z: 0 },
@@ -456,7 +481,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
       p.z = b.z + fz * o;
     }
   });
-  stepTraffic(g.traffic, dt, busPts);
+  stepTraffic(g.traffic, dt, busPts, g.clock);
   carCircles.length = 0;
   for (const c of g.traffic.cars) {
     if (Math.abs(c.x - b.x) + Math.abs(c.z - b.z) < 30) {
@@ -475,6 +500,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
     recycleTraffic(g.traffic, b.x, b.z);
   }
   if (g.phase !== "driving") return;
+  stepLights(g);
   g.legTime += dt;
   if (b.gear === 0 && input.throttle > 0.1 && g.cooldown.gear <= 0) {
     g.cooldown.gear = 4;

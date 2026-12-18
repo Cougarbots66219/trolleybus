@@ -26,21 +26,11 @@ export const BOUNDS = {
   maxZ: lastZ * TILE_H + TILE_H / 2 + 8,
 };
 
-/** Keep widely spaced trunk roads, including both ends so lines still cross the full city. */
-function spacedRoads(roads: number[], count: number): number[] {
-  return roads.filter((_, i) => Array.from({ length: count }, (_, k) => Math.round(k * (roads.length - 1) / (count - 1))).includes(i));
-}
-/** Half as many wired roads as the previous grid; all other roads remain drivable. */
-export const WIRED_AVENUES = spacedRoads(TILES_X.flatMap((ix) => [tileX(ix, -45.4), ...(ix % 3 === 0 ? [tileX(ix, 128.9)] : [])]).sort((a, b) => a - b), 8);
-export const WIRED_STREETS = spacedRoads(TILES_Z.map((iz) => tileZ(iz, -3.9)).sort((a, b) => a - b), 5);
-const isWired = (list: number[], c: number) => list.some((w) => Math.abs(w - c) < 0.01);
-
 export interface RoadSpec {
   /** centre coordinate (x for avenues, z for streets) */
   c: number;
   /** kerb-to-kerb width */
   w: number;
-  wired: boolean;
 }
 
 /** The model's own roads, edge roads included: [centre, width]. */
@@ -60,19 +50,19 @@ const TILE_STREETS: [number, number][] = [
   [135.8, 16],
 ];
 
-function spread(roads: [number, number][], tiles: readonly number[], place: (i: number, c: number) => number, wired: number[]): RoadSpec[] {
+function spread(roads: [number, number][], tiles: readonly number[], place: (i: number, c: number) => number): RoadSpec[] {
   const seen = new Map<number, RoadSpec>();
   for (const i of tiles) {
     for (const [c, w] of roads) {
       const at = Math.round(place(i, c) * 100) / 100;
-      if (!seen.has(at)) seen.set(at, { c: at, w, wired: isWired(wired, at) });
+      if (!seen.has(at)) seen.set(at, { c: at, w });
     }
   }
   return [...seen.values()].sort((a, b) => a.c - b.c);
 }
 
-export const AVENUES: RoadSpec[] = spread(TILE_AVENUES, TILES_X, tileX, WIRED_AVENUES);
-export const STREETS: RoadSpec[] = spread(TILE_STREETS, TILES_Z, tileZ, WIRED_STREETS);
+export const AVENUES: RoadSpec[] = spread(TILE_AVENUES, TILES_X, tileX);
+export const STREETS: RoadSpec[] = spread(TILE_STREETS, TILES_Z, tileZ);
 
 export interface Box {
   minX: number;

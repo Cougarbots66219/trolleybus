@@ -48,6 +48,8 @@ function read(g: Game) {
     left: g.legAllowance - g.legTime,
     toast: g.toast && g.toast.until > g.clock ? g.toast : null,
     inZone: g.inZone,
+    light: g.light && g.light.dist < 200 ? g.light.state : -1,
+    lightDist: g.light ? Math.round(g.light.dist / 5) * 5 : 0,
     service: g.service.state,
     toBoard: g.service.toBoard,
     toAlight: g.service.toAlight,
@@ -65,6 +67,7 @@ const POLE_LABEL: Record<string, string> = {
   down: "HOOKED DOWN",
   restring: "RESTRINGING",
 };
+const LIGHT_NAME = ["red", "yellow", "green"];
 const TURN_LABEL = { left: "LEFT", right: "RIGHT", straight: "STRAIGHT", lane: "STRAIGHT" } as const;
 
 function TurnIcon({ kind, className }: { kind: string | null; className?: string }) {
@@ -215,6 +218,29 @@ export function Hud() {
 
       {/* switch indicator and prompts */}
       <div className="absolute inset-x-0 top-[15.5rem] flex flex-col items-center gap-2 px-3 lg:top-4 lg:px-80">
+        {/* turn signals, with the next stoplight between them */}
+        <div className={`${panel} flex items-center gap-3 px-3 py-1`}>
+          <button type="button" aria-label="Signal left" aria-pressed={s.signal === -1} onClick={(e) => { actionSignal(g, -1); e.currentTarget.blur(); }} className="pointer-events-auto rounded-sm">
+            <ArrowLeft strokeWidth={3} className={`h-9 w-9 ${s.signal === -1 ? `text-success ${blink}` : "text-muted-foreground/30"}`} />
+          </button>
+          <div className="flex min-w-24 items-center justify-center gap-2 font-mono text-sm" role="status" aria-label={s.light < 0 ? "No stoplight ahead" : `Stoplight ahead is ${LIGHT_NAME[s.light] ?? ""}`}>
+            <span className="flex gap-1 rounded-full bg-background px-1.5 py-1">
+              <span className={`h-3 w-3 rounded-full ${s.light === 0 ? "bg-destructive" : "bg-muted"}`} />
+              <span className={`h-3 w-3 rounded-full ${s.light === 1 ? "bg-primary" : "bg-muted"}`} />
+              <span className={`h-3 w-3 rounded-full ${s.light === 2 ? "bg-success" : "bg-muted"}`} />
+            </span>
+            <span className={s.light === 0 ? "text-destructive" : s.light === 2 ? "text-success" : ""}>{s.light < 0 ? "—" : feet(s.lightDist)}</span>
+          </div>
+          <button type="button" aria-label="Signal right" aria-pressed={s.signal === 1} onClick={(e) => { actionSignal(g, 1); e.currentTarget.blur(); }} className="pointer-events-auto rounded-sm">
+            <ArrowRight strokeWidth={3} className={`h-9 w-9 ${s.signal === 1 ? `text-success ${blink}` : "text-muted-foreground/30"}`} />
+          </button>
+        </div>
+        {s.inZone && (
+          <div role="status" className={`${panel} border-success px-5 py-1.5 text-center`}>
+            <div className="font-display text-2xl font-semibold uppercase leading-tight tracking-wide text-success">At the stop</div>
+            <div className="text-xs text-muted-foreground">{s.stopped ? s.stop : "Brake to a halt here"}</div>
+          </div>
+        )}
         {switchNear && (
           <div className={`${panel} flex items-center gap-3 px-4 py-2 ${switchWrong ? "border-destructive" : ""}`}>
             <span className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Wire switch {feet(s.switchDist)}</span>

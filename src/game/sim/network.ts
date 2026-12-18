@@ -102,6 +102,8 @@ export function buildNetwork(
   streets: RoadSpec[],
   laneOff: (w: number) => number,
   setback: number,
+  /** says whether a lane runs from one crossing to the neighbouring one (road numbers); all do when left out */
+  linked?: (i: number, j: number, i2: number, j2: number) => boolean,
 ): Network {
   const nodes: NetNode[] = [];
   const edges: Edge[] = [];
@@ -132,7 +134,8 @@ export function buildNetwork(
   // entry[i][j][h] / exit[i][j][h]
   const entry: (NetNode | null)[][][] = [];
   const exit: (NetNode | null)[][][] = [];
-  const exists = (i: number, j: number) => i >= 0 && i < nA && j >= 0 && j < nS;
+  const inside = (i: number, j: number) => i >= 0 && i < nA && j >= 0 && j < nS;
+  const joined = (i: number, j: number, i2: number, j2: number) => inside(i, j) && inside(i2, j2) && (!linked || linked(i, j, i2, j2));
 
   for (let i = 0; i < nA; i++) {
     entry.push([]);
@@ -157,8 +160,8 @@ export function buildNetwork(
         const rz = d.x * off;
         const reach = cross.w / 2 + setback;
         // neighbour this approach comes from / departs to
-        const hasIn = exists(i - d.x, j - d.z);
-        const hasOut = exists(i + d.x, j + d.z);
+        const hasIn = joined(i - d.x, j - d.z, i, j);
+        const hasOut = joined(i, j, i + d.x, j + d.z);
         if (hasIn) en[h] = addNode(av.c + rx - d.x * reach, st.c + rz - d.z * reach);
         if (hasOut) ex[h] = addNode(av.c + rx + d.x * reach, st.c + rz + d.z * reach);
       }

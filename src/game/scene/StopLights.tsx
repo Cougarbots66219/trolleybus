@@ -1,0 +1,206 @@
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo } from "react";
+import * as THREE from "three";
+
+import { DIRS } from "../sim/network";
+import { GRID_AVENUES, GRID_STREETS } from "../sim/routes";
+import { GREEN_TIME, SIGNAL_CYCLE, YELLOW_TIME, signalOffset } from "../sim/signals";
+import { TILE_H, TILE_W } from "../sim/world";
+import { getGame, useUi } from "../store";
+import { viewRange } from "../view";
+
+const POLE_H = 6.3;
+const HEAD_Y = 5.3;
+const HEAD_HALF_W = 0.36;
+const HEAD_HALF_H = 0.95;
+const HEAD_HALF_D = 0.15;
+const LAMP_HALF = 0.26;
+const LAMP_STEP = 0.62;
+/** The post stands this far behind the kerb and past the corner, and the lamps sit above the street sign blades. */
+const POST_BACK = 0.6;
+const POST_ALONG = 2.4;
+
+/** Posts and housings (lit by the scene) and the lamps (which light themselves) of one district. */
+class LightBuilder {
+  pos: number[] = [];
+  nor: number[] = [];
+  col: number[] = [];
+  idx: number[] = [];
+  lampPos: number[] = [];
+  lampUv: number[] = [];
+  lampInfo: number[] = [];
+  lampIdx: number[] = [];
+
+  box(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, grey: number) {
+    const h = [hx, hy, hz];
+    const c = [cx, cy, cz];
+    for (let a = 0; a < 3; a++) {
+      const u = (a + 1) % 3;
+      const v = (a + 2) % 3;
+      for (const s of [-1, 1]) {
+        const base = this.pos.length / 3;
+        for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+          const p = [0, 0, 0];
+          p[a] = (c[a] ?? 0) + s * (h[a] ?? 0);
+          p[u] = (c[u] ?? 0) + su * (h[u] ?? 0);
+          p[v] = (c[v] ?? 0) + sv * (h[v] ?? 0);
+          this.pos.push(p[0] ?? 0, p[1] ?? 0, p[2] ?? 0);
+          const n = [0, 0, 0];
+          n[a] = s;
+          this.nor.push(n[0] ?? 0, n[1] ?? 0, n[2] ?? 0);
+          this.col.push(grey, grey, grey);
+        }
+        this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    }
+  }
+
+  /** One signal: a post on the far right corner of the crossing, facing traffic that drives in direction `h`. */
+  head(x: number, z: number, h: number, offset: number) {
+    const d = DIRS[h] ?? { x: 0, z: 1 };
+    const alongX = d.x !== 0;
+    this.box(x, POLE_H / 2, z, 0.07, POLE_H / 2, 0.07, 0.42);
+    // the housing hangs on the side of the post that faces the driver
+    const hx = x - d.x * 0.2;
+    const hz = z - d.z * 0.2;
+    this.box(hx, HEAD_Y, hz, alongX ? HEAD_HALF_D : HEAD_HALF_W, HEAD_HALF_H, alongX ? HEAD_HALF_W : HEAD_HALF_D, 0.05);
+    const fx = hx - d.x * (HEAD_HALF_D + 0.02);
+    const fz = hz - d.z * (HEAD_HALF_D + 0.02);
+    // across the face of the housing
+    const rx = -d.z;
+    const rz = d.x;
+    for (let lamp = 0; lamp < 3; lamp++) {
+      const y = HEAD_Y + (1 - lamp) * LAMP_STEP;
+      const base = this.lampPos.length / 3;
+      for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        this.lampPos.push(fx + rx * su * LAMP_HALF, y + sv * LAMP_HALF, fz + rz * su * LAMP_HALF);
+        this.lampUv.push((su + 1) / 2, (sv + 1) / 2);
+        // which lamp (0 red, 1 yellow, 2 green), which way it controls (0 avenue, 1 street), when its cycle starts
+        this.lampInfo.push(lamp, alongX ? 1 : 0, offset);
+      }
+      this.lampIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+
+  body(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
+    g.setIndex(this.idx);
+    return g;
+  }
+
+  lamps(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.lampPos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(this.lampUv, 2));
+    g.setAttribute("aLamp", new THREE.Float32BufferAttribute(this.lampInfo, 3));
+    g.setIndex(this.lampIdx);
+    return g;
+  }
+}
+
+// The lamps work out for themselves which one is lit, from the same cycle the rules use in sim/signals.ts.
+const LAMP_VERTEX = /* glsl */ `
+uniform float uTime;
+attribute vec3 aLamp;
+varying vec2 vUv;
+varying float vLit;
+varying float vLamp;
+#include <fog_pars_vertex>
+void main() {
+  vUv = uv;
+  vLamp = aLamp.x;
+  float t = mod(uTime + aLamp.z + aLamp.y * ${(SIGNAL_CYCLE / 2).toFixed(3)}, ${SIGNAL_CYCLE.toFixed(3)});
+  float state = t < ${GREEN_TIME.toFixed(3)} ? 2.0 : (t < ${(GREEN_TIME + YELLOW_TIME).toFixed(3)} ? 1.0 : 0.0);
+  // lamp 0 is red and shows in state 0, lamp 2 is green and shows in state 2
+  vLit = abs(state - aLamp.x) < 0.5 ? 1.0 : 0.0;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`;
+const LAMP_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+varying float vLit;
+varying float vLamp;
+#include <fog_pars_fragment>
+void main() {
+  vec2 c = vUv - 0.5;
+  if (dot(c, c) > 0.25) discard;
+  vec3 tint = vLamp < 0.5 ? vec3(1.0, 0.05, 0.03) : (vLamp < 1.5 ? vec3(1.0, 0.55, 0.02) : vec3(0.05, 1.0, 0.35));
+  gl_FragColor = vec4(tint * mix(0.03, 1.5, vLit), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`;
+
+/** Stoplights at every crossing of two wide roads, drawn one district at a time. */
+export function StopLights() {
+  const { weather, quality } = useUi();
+  const { chunks, bodyMat, lampMat } = useMemo(() => {
+    const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
+    const lampMat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),
+      vertexShader: LAMP_VERTEX,
+      fragmentShader: LAMP_FRAGMENT,
+      fog: true,
+      side: THREE.DoubleSide,
+    });
+    const builders = new Map<string, { x: number; z: number; b: LightBuilder }>();
+    for (const a of GRID_AVENUES) {
+      for (const s of GRID_STREETS) {
+        const ix = Math.round(a.c / TILE_W);
+        const iz = Math.round(s.c / TILE_H);
+        const key = `${ix}:${iz}`;
+        let chunk = builders.get(key);
+        if (!chunk) {
+          chunk = { x: ix * TILE_W, z: iz * TILE_H, b: new LightBuilder() };
+          builders.set(key, chunk);
+        }
+        const offset = signalOffset(a.c, s.c);
+        for (let h = 0; h < 4; h++) {
+          const d = DIRS[h] ?? { x: 0, z: 1 };
+          const road = h % 2 === 0 ? a : s;
+          const cross = h % 2 === 0 ? s : a;
+          const along = cross.w / 2 + POST_ALONG;
+          const side = road.w / 2 + POST_BACK;
+          chunk.b.head(a.c + d.x * along - d.z * side, s.c + d.z * along + d.x * side, h, offset);
+        }
+      }
+    }
+    const chunks = [...builders.values()].map((c) => {
+      const group = new THREE.Group();
+      const body = new THREE.Mesh(c.b.body(), bodyMat);
+      body.castShadow = true;
+      group.add(body, new THREE.Mesh(c.b.lamps(), lampMat));
+      return { x: c.x, z: c.z, group };
+    });
+    return { chunks, bodyMat, lampMat };
+  }, []);
+  useEffect(
+    () => () => {
+      for (const c of chunks) c.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      bodyMat.dispose();
+      lampMat.dispose();
+    },
+    [chunks, bodyMat, lampMat],
+  );
+  useFrame(({ camera }) => {
+    const time = lampMat.uniforms["uTime"];
+    if (time) time.value = getGame().clock;
+    const range = viewRange(weather, quality) + 20;
+    for (const c of chunks) {
+      const dx = Math.max(0, Math.abs(camera.position.x - c.x) - TILE_W);
+      const dz = Math.max(0, Math.abs(camera.position.z - c.z) - TILE_H);
+      c.group.visible = dx * dx + dz * dz < range * range;
+    }
+  });
+  return (
+    <>
+      {chunks.map((c, i) => (
+        <primitive key={i} object={c.group} />
+      ))}
+    </>
+  );
+}

@@ -123,6 +123,7 @@ export function Menu() {
                   ["Perfect stops", String(g.perfect)],
                   ["Dewires", String(g.dewires)],
                   ["Collisions", String(g.crashes)],
+                  ["Red lights run", String(g.redLights)],
                 ] as const
               ).map(([k, v]) => (
                 <div key={k}>
@@ -141,7 +142,7 @@ export function Menu() {
               <p>
                 Drive your line from <span className="text-foreground">{from}</span> to <span className="text-foreground">{destination(g)}</span>, calling at every stop on the way, then drive it back. Signal before a junction to throw the <span className="text-foreground">wire switch</span> your way, and take curves and switches slowly, or the poles will jump the wire.
               </p>
-              <p>If they do, stop under the wires and restring. Off the wires the bus crawls on its battery.</p>
+              <p>If they do, stop under the wires and restring. Off the wires the bus crawls on its battery. Wait for green at the <span className="text-foreground">stoplights</span>.</p>
             </div>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
               {KEYS.map(([k, v]) => (

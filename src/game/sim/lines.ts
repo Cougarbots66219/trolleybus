@@ -1,8 +1,9 @@
 // The trolleybus lines: fixed routes across the city with their stops in order, like a real timetable.
 // Pure TypeScript: no React, no three.js.
 import { type Edge, type Kind, type Network, type Pt, type Sample, pointAt } from "./network";
+import { GRID_AVENUES, GRID_STREETS, LINE_SHAPES, type LineShape } from "./routes";
 import { crossStreets } from "./streets";
-import { SHELTERS, WIRED_AVENUES, WIRED_STREETS } from "./world";
+import { SHELTERS } from "./world";
 
 export interface Stop {
   /** position in its line's stop list */
@@ -24,63 +25,10 @@ export interface Stop {
   terminal: boolean;
 }
 
-export interface LineDef {
-  id: string;
-  name: string;
+export interface LineDef extends LineShape {
   /** [home terminal, far terminal]: the names of the stops where the two trips end */
   termini: [string, string];
-  /** junctions where the line turns, as [wired avenue, wired street] numbers; the route closes back on the first */
-  corners: [number, number][];
-  /** the corner after which the trip back begins */
-  half: number;
 }
-
-/** Spread the original line shapes over the whole wired grid as the city grows. */
-const avenueIndex = (i: number) => Math.round(i * (WIRED_AVENUES.length - 1) / 6);
-const streetIndex = (i: number) => Math.round(i * (WIRED_STREETS.length - 1) / 2);
-const LINE_SHAPES: Omit<LineDef, "termini">[] = ([
-  {
-    id: "1",
-    name: "Crosstown",
-    corners: [
-      [0, 1],
-      [2, 1],
-      [2, 0],
-      [4, 0],
-      [4, 1],
-      [6, 1],
-      [6, 2],
-      [0, 2],
-    ],
-    half: 6,
-  },
-  {
-    id: "2",
-    name: "Midtown",
-    corners: [
-      [3, 0],
-      [3, 1],
-      [4, 1],
-      [4, 2],
-      [5, 2],
-      [5, 0],
-    ],
-    half: 4,
-  },
-  {
-    id: "3",
-    name: "West Side",
-    corners: [
-      [0, 0],
-      [2, 0],
-      [2, 2],
-      [1, 2],
-      [1, 1],
-      [0, 1],
-    ],
-    half: 3,
-  },
-] satisfies Omit<LineDef, "termini">[]).map((def) => ({ ...def, corners: def.corners.map(([a, s]): [number, number] => [avenueIndex(a), streetIndex(s)]) }));
 
 export interface Line {
   def: LineDef;
@@ -102,8 +50,8 @@ function headingBetween(a: Pt, b: Pt): number {
 }
 
 /** One round trip of a line as a list of edges, with the number of the last corner passed before each. */
-function walk(net: Network, def: Omit<LineDef, "termini">): { path: number[]; legs: number[] } {
-  const corners: Pt[] = def.corners.map(([a, s]) => ({ x: WIRED_AVENUES[a] ?? 0, z: WIRED_STREETS[s] ?? 0 }));
+function walk(net: Network, def: LineShape): { path: number[]; legs: number[] } {
+  const corners: Pt[] = def.corners.map(([a, s]) => ({ x: GRID_AVENUES[a]?.c ?? 0, z: GRID_STREETS[s]?.c ?? 0 }));
   const n = corners.length;
   const corner = (k: number): Pt => corners[((k % n) + n) % n] ?? { x: 0, z: 0 };
   const junctionAt = (p: Pt) => net.junctions.findIndex((j) => Math.abs(j.x - p.x) < 0.5 && Math.abs(j.z - p.z) < 0.5);
@@ -116,7 +64,7 @@ function walk(net: Network, def: Omit<LineDef, "termini">): { path: number[]; le
   const legs: number[] = [];
   let k = 0;
   let cur: Edge = start;
-  for (let guard = 0; guard < 400; guard++) {
+  for (let guard = 0; guard < 4000; guard++) {
     path.push(cur.id);
     legs.push(k);
     const outs = (net.nodes[cur.to]?.out ?? []).map((o) => net.edges[o]);
@@ -140,25 +88,63 @@ function walk(net: Network, def: Omit<LineDef, "termini">): { path: number[]; le
   throw new Error(`line ${def.id}: the route never closes`);
 }
 
-/** Where along a lane its stops stand: at a bus shelter when one is near, otherwise at a sign post. */
-function laneStops(e: Edge): { s: number; shelter: boolean }[] {
+/** Stops stand about this far apart along a line. */
+const STOP_SPACING = 200;
+/** Shorter blocks than this have no room for a stop. */
+const MIN_STOP_LANE = 70;
+
+/** Where along a lane its stop stands: at a bus shelter when one is near, otherwise at a sign post. */
+function laneStop(e: Edge): { s: number; shelter: boolean } {
   const a = e.pts[0];
-  if (!a) return [];
+  const s = 0.55 * e.len;
+  if (!a) return { s, shelter: false };
   pointAt(e, 0, tmp);
-  const shelters: number[] = [];
+  let best: number | undefined;
   for (const sh of SHELTERS) {
     const along = (sh.x - a.x) * tmp.tx + (sh.z - a.z) * tmp.tz;
     const right = (sh.x - a.x) * -tmp.tz + (sh.z - a.z) * tmp.tx;
-    if (along >= 14 && along <= e.len - 14 && right >= e.curb && right <= e.curb + 4) shelters.push(along);
+    if (along < 16 || along > e.len - 14 || right < e.curb || right > e.curb + 4 || Math.abs(along - s) > 45) continue;
+    if (best === undefined || Math.abs(along - s) < Math.abs(best - s)) best = along;
   }
-  const wanted = e.len >= 260 ? [0.3, 0.75] : [0.55];
-  const out: { s: number; shelter: boolean }[] = [];
-  for (const f of wanted) {
-    const s = f * e.len;
-    const near = shelters.filter((x) => Math.abs(x - s) < 45 && !out.some((o) => Math.abs(o.s - x) < 60)).sort((p, q) => Math.abs(p - s) - Math.abs(q - s))[0];
-    out.push(near === undefined ? { s, shelter: false } : { s: near, shelter: true });
+  return best === undefined ? { s, shelter: false } : { s: best, shelter: true };
+}
+
+interface Spot {
+  edge: Edge;
+  /** metres from the start of the route */
+  at: number;
+  trip: 0 | 1;
+}
+
+/** The blocks where a line calls: the first and last of each trip, and one about every STOP_SPACING between. */
+function stopSpots(net: Network, path: number[], legs: number[], shape: LineShape): Spot[] {
+  const spots: Spot[] = [];
+  let dist = 0;
+  path.forEach((id, i) => {
+    const e = net.edges[id];
+    if (!e) return;
+    const leg = legs[i] ?? 0;
+    if (e.kind === "lane" && e.len >= MIN_STOP_LANE && !shape.quiet.includes(leg)) spots.push({ edge: e, at: dist + 0.55 * e.len, trip: leg >= shape.half ? 1 : 0 });
+    dist += e.len;
+  });
+  const chosen: Spot[] = [];
+  for (const trip of [0, 1] as const) {
+    const list = spots.filter((sp) => sp.trip === trip);
+    const picked: Spot[] = [];
+    let last = -Infinity;
+    list.forEach((sp, n) => {
+      if (n === list.length - 1) {
+        // the terminal is always the last block of the trip
+        while (picked.length > 1 && sp.at - (picked[picked.length - 1]?.at ?? 0) < STOP_SPACING * 0.6) picked.pop();
+        picked.push(sp);
+      } else if (sp.at - last >= STOP_SPACING) {
+        picked.push(sp);
+        last = sp.at;
+      }
+    });
+    chosen.push(...picked);
   }
-  return out;
+  return chosen;
 }
 
 export function buildLines(net: Network): { lines: Line[]; allStops: Stop[] } {
@@ -166,30 +152,28 @@ export function buildLines(net: Network): { lines: Line[]; allStops: Stop[] } {
   for (const shape of LINE_SHAPES) {
     const { path, legs } = walk(net, shape);
     const stops: Stop[] = [];
-    path.forEach((id, i) => {
-      const e = net.edges[id];
-      if (!e || e.kind !== "lane") return;
-      for (const st of laneStops(e)) {
-        pointAt(e, st.s, tmp);
-        stops.push({
-          id: stops.length,
-          key: `${id}:${Math.round(st.s)}`,
-          // a stop is called after the road it is on and the nearest road crossing it
-          name: crossStreets(tmp.x, tmp.z, e.heading % 2 === 0),
-          x: tmp.x,
-          z: tmp.z,
-          dirX: tmp.tx,
-          dirZ: tmp.tz,
-          curb: e.curb,
-          edge: id,
-          s: st.s,
-          shelter: st.shelter,
-          waiting: 0,
-          trip: (legs[i] ?? 0) >= shape.half ? 1 : 0,
-          terminal: false,
-        });
-      }
-    });
+    for (const spot of stopSpots(net, path, legs, shape)) {
+      const e = spot.edge;
+      const st = laneStop(e);
+      pointAt(e, st.s, tmp);
+      stops.push({
+        id: stops.length,
+        key: `${e.id}:${Math.round(st.s)}`,
+        // a stop is called after the road it is on and the nearest road crossing it
+        name: crossStreets(tmp.x, tmp.z, e.heading % 2 === 0),
+        x: tmp.x,
+        z: tmp.z,
+        dirX: tmp.tx,
+        dirZ: tmp.tz,
+        curb: e.curb,
+        edge: e.id,
+        s: st.s,
+        shelter: st.shelter,
+        waiting: 0,
+        trip: spot.trip,
+        terminal: false,
+      });
+    }
     const far = stops.reduce((last, s, i) => (s.trip === 0 ? i : last), -1);
     const home = stops.length - 1;
     for (const i of [far, home]) {
