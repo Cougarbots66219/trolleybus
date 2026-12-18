@@ -7,6 +7,7 @@ import { installDebug } from "./debug";
 import { Atmosphere } from "./scene/Atmosphere";
 import { Bulbs } from "./scene/Bulbs";
 import { BusLanes } from "./scene/BusLanes";
+import { BikeLanes } from "./scene/BikeLanes";
 import { BusView } from "./scene/BusView";
 import { CameraRig } from "./scene/CameraRig";
 import { City } from "./scene/City";
@@ -159,6 +160,7 @@ export default function Game() {
         </Suspense>
         <Wires net={net} />
         <BusLanes net={net} />
+        <BikeLanes />
         <RoadMarkings />
         <Bulbs />
         <TransitCenter />

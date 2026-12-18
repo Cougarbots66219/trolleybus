@@ -16,7 +16,8 @@ describe("other route trolleybuses", () => {
       for (const id of bus.routePath) expect(g.traffic.net.edges[id]?.pts).toEqual(g.net.edges[id - offset]?.pts);
     }
     recycleTraffic(g.traffic, g.bus.x, g.bus.z);
-    for (const car of g.traffic.cars.filter((c) => c.kind !== "bus")) expect(car.edge).toBeLessThan(offset);
+    for (const car of g.traffic.cars.filter((c) => c.kind === "car")) expect(car.edge).toBeLessThan(offset);
+    for (const bike of g.traffic.cars.filter((c) => c.kind === "bike")) expect(bike.edge).toBeGreaterThanOrEqual(g.traffic.bikeEdgeOffset);
   });
 
   it("keeps both full-length poles on the wires through straight roads and corners", () => {

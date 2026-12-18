@@ -278,13 +278,13 @@ describe("street improvements", () => {
     expect(bus.kind).toBe("bus");
     expect(bus.s).toBeGreaterThan(10);
   });
-  it("holds cyclists at red lights just like cars", () => {
+  it("holds cyclists at DON'T WALK pedestrian signs", () => {
     const g = createGame(),
       t = createTraffic(g.traffic.net, 1, 1),
       bike = t.cars[0];
     const lane = t.net.edges.find(
       (e) =>
-        e.kind === "lane" &&
+        e.id >= t.bikeEdgeOffset && e.kind === "lane" &&
         e.len > 80 &&
         t.controls[t.net.edges[t.net.nodes[e.to]?.out[0] ?? -1]?.junction ?? -1] === "signal",
     );
@@ -293,7 +293,7 @@ describe("street improvements", () => {
     if (next === undefined) throw new Error("Missing next edge");
     const junction = t.net.edges[next]?.junction ?? -1;
     let red = 0;
-    while (signalState(red, t.offsets[junction] ?? 0, lane.heading % 2 === 0) !== RED) red += 0.1;
+    while (pedestrianState(red, t.offsets[junction] ?? 0) !== RED) red += 0.1;
     bike.edge = lane.id;
     bike.s = lane.len - 0.8;
     bike.v = 0;
