@@ -1,6 +1,8 @@
-// Stoplights: every crossing of two wide roads has one, running a fixed cycle.
+// How crossings of two wide roads are controlled. Where bus routes meet or turn, and where two trunk
+// roads cross, a stoplight runs a fixed cycle. Everywhere else the crossing is a two-way stop: the side
+// road has stop signs and the road the bus route runs along goes straight through.
 // Pure TypeScript: no React, no three.js.
-import { GRID_AVENUES, GRID_STREETS } from "./routes";
+import { GRID_AVENUES, GRID_STREETS, wiredAt } from "./routes";
 import type { RoadSpec } from "./world";
 
 export const GREEN_TIME = 14;
@@ -26,6 +28,33 @@ export function signalState(clock: number, offset: number, alongAvenue: boolean)
   return t < GREEN_TIME ? GREEN : t < GREEN_TIME + YELLOW_TIME ? YELLOW : RED;
 }
 
+/** "signal": a stoplight. Otherwise a two-way stop, named after the road whose traffic has the stop signs. */
+export type Control = "signal" | "avenueStops" | "streetStops";
+
+const TRUNK = 24;
+
+/** How the crossing of wide avenue i and wide street j is controlled. */
+export function crossingControl(i: number, j: number): Control {
+  const av = GRID_AVENUES[i];
+  const st = GRID_STREETS[j];
+  const wired = wiredAt(i, j);
+  if ((wired.avenue && wired.street) || ((av?.w ?? 0) >= TRUNK && (st?.w ?? 0) >= TRUNK)) return "signal";
+  if (wired.avenue) return "streetStops";
+  if (wired.street) return "avenueStops";
+  // no bus route here: the narrower road gives way
+  return (av?.w ?? 0) >= (st?.w ?? 0) ? "streetStops" : "avenueStops";
+}
+
+const spot = (x: number, z: number) => `${Math.round(x)}:${Math.round(z)}`;
+const controls = new Map<string, Control>();
+GRID_AVENUES.forEach((a, i) => GRID_STREETS.forEach((s, j) => controls.set(spot(a.c, s.c), crossingControl(i, j))));
+
+/** How the crossing centred on (x, z) is controlled. */
+export const controlAt = (x: number, z: number): Control => controls.get(spot(x, z)) ?? "signal";
+
+/** Whether traffic driving along the avenue (or along the street) has a stop sign at a crossing. */
+export const mustStop = (control: Control, alongAvenue: boolean) => control === (alongAvenue ? "avenueStops" : "streetStops");
+
 const roadAt = (roads: RoadSpec[], c: number) => roads.find((r) => Math.abs(c - r.c) < r.w / 2);
 
 /** The signalled crossing a point stands in, if any. */
@@ -36,12 +65,15 @@ export function crossingAt(x: number, z: number): { x: number; z: number } | nul
 }
 
 export interface LightAhead {
+  /** "signal": a stoplight; "stop": a stop sign for this vehicle; "through": the cross traffic has the stop signs */
+  control: "signal" | "stop" | "through";
+  /** what a stoplight shows; red at a stop sign, green where this road goes through */
   state: Light;
   /** metres to the near kerb of the crossing */
   dist: number;
 }
 
-/** The next stoplight ahead of a vehicle at (x, z) facing (fx, fz) on a wide road. */
+/** The next controlled crossing ahead of a vehicle at (x, z) facing (fx, fz) on a wide road. */
 export function lightAhead(x: number, z: number, fx: number, fz: number, clock: number): LightAhead | null {
   const alongAvenue = Math.abs(fz) > Math.abs(fx);
   const own = roadAt(alongAvenue ? GRID_AVENUES : GRID_STREETS, alongAvenue ? x : z);
@@ -58,6 +90,9 @@ export function lightAhead(x: number, z: number, fx: number, fz: number, clock: 
     }
   }
   if (!cross) return null;
-  const offset = alongAvenue ? signalOffset(own.c, cross.c) : signalOffset(cross.c, own.c);
-  return { state: signalState(clock, offset, alongAvenue), dist };
+  const ax = alongAvenue ? own.c : cross.c;
+  const sz = alongAvenue ? cross.c : own.c;
+  const control = controlAt(ax, sz);
+  if (control !== "signal") return mustStop(control, alongAvenue) ? { control: "stop", state: RED, dist } : { control: "through", state: GREEN, dist };
+  return { control, state: signalState(clock, signalOffset(ax, sz), alongAvenue), dist };
 }

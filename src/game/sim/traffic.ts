@@ -1,7 +1,7 @@
 // Background traffic: cars follow the inner lanes, queue behind each other and the bus,
 // and take turns at junctions. Pure TypeScript.
 import { type Network, type Sample, pointAt } from "./network";
-import { RED, YELLOW, signalOffset, signalState } from "./signals";
+import { type Control, RED, YELLOW, controlAt, mustStop, signalOffset, signalState } from "./signals";
 
 export interface Car {
   edge: number;
@@ -12,6 +12,12 @@ export interface Car {
   z: number;
   heading: number;
   look: number;
+  /** at a stop sign: the car has come to a halt and may go when the way is clear */
+  waited: boolean;
+  /** turn signal: -1 left, 1 right, 0 off */
+  signal: -1 | 0 | 1;
+  /** metres the car has moved over to the right of its lane line, to turn right from the kerb-side lane */
+  lat: number;
 }
 
 export interface Traffic {
@@ -20,11 +26,18 @@ export interface Traffic {
   locks: { h: number; n: number }[];
   /** when each crossing's stoplight starts its cycle */
   offsets: number[];
+  /** stoplight or two-way stop, for each crossing */
+  controls: Control[];
 }
 
 const CRUISE = 10;
 const TURN_SPEED = 5.5;
 const CAR_GAP = 7;
+/** Cars signal a turn from this far before the crossing. */
+export const SIGNAL_AHEAD = 55;
+/** A car turning right moves this far over to the kerb-side lane, starting this far before the crossing. */
+export const RIGHT_LANE_SHIFT = 3;
+const RIGHT_LANE_AHEAD = 45;
 const tmp: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 
 export function createTraffic(net: Network, count: number): Traffic {
@@ -35,9 +48,9 @@ export function createTraffic(net: Network, count: number): Traffic {
     if (!e) continue;
     const s = 6 + ((i * 37) % Math.max(1, Math.floor(e.len - 20)));
     pointAt(e, s, tmp);
-    cars.push({ edge: e.id, s, v: 0, next: -1, x: tmp.x, z: tmp.z, heading: Math.atan2(tmp.tx, tmp.tz), look: i });
+    cars.push({ edge: e.id, s, v: 0, next: -1, x: tmp.x, z: tmp.z, heading: Math.atan2(tmp.tx, tmp.tz), look: i, waited: false, signal: 0, lat: 0 });
   }
-  return { net, cars, locks: net.junctions.map(() => ({ h: -1, n: 0 })), offsets: net.junctions.map((j) => signalOffset(j.x, j.z)) };
+  return { net, cars, locks: net.junctions.map(() => ({ h: -1, n: 0 })), offsets: net.junctions.map((j) => signalOffset(j.x, j.z)), controls: net.junctions.map((j) => controlAt(j.x, j.z)) };
 }
 
 const FAR = 430;
@@ -70,10 +83,30 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
     c.s = s;
     c.v = CRUISE * 0.6;
     c.next = -1;
+    c.waited = false;
+    c.signal = 0;
+    c.lat = 0;
     c.x = tmp.x;
     c.z = tmp.z;
     c.heading = Math.atan2(tmp.tx, tmp.tz);
   }
+}
+
+/** A waiting car gives way to anything on the through road this close to the crossing. */
+const GIVE_WAY = 30;
+
+/** Whether a car waiting at a stop sign may pull out: nothing is coming along the road that goes through. */
+function wayClear(t: Traffic, junction: number, alongAvenue: boolean, busPts: readonly { x: number; z: number }[]): boolean {
+  const { net, cars } = t;
+  const j = net.junctions[junction];
+  if (!j) return true;
+  for (const p of busPts) if (Math.hypot(p.x - j.x, p.z - j.z) < GIVE_WAY) return false;
+  for (const o of cars) {
+    const e = net.edges[o.edge];
+    if (!e || e.kind !== "lane" || (e.heading % 2 === 0) === alongAvenue || o.v < 1.5) continue;
+    if (e.len - o.s < GIVE_WAY && net.edges[net.nodes[e.to]?.out[0] ?? -1]?.junction === junction) return false;
+  }
+  return true;
 }
 
 export function stepTraffic(t: Traffic, dt: number, busPts: readonly { x: number; z: number }[], clock = 0) {
@@ -104,17 +137,26 @@ export function stepTraffic(t: Traffic, dt: number, busPts: readonly { x: number
     const lock = e.kind === "lane" && nextEdge ? locks[nextEdge.junction] : undefined;
     const mayEnter = !lock || lock.n === 0 || lock.h === e.heading;
     if (!mayEnter) gap = Math.min(gap, e.len - c.s - 0.6);
+    const control = e.kind === "lane" && nextEdge ? t.controls[nextEdge.junction] : undefined;
+    const alongAvenue = e.heading % 2 === 0;
     // wait at a red light, and at a yellow one when there is still room to stop
-    const light = e.kind === "lane" && nextEdge ? signalState(clock, t.offsets[nextEdge.junction] ?? 0, e.heading % 2 === 0) : undefined;
+    const light = control === "signal" && nextEdge ? signalState(clock, t.offsets[nextEdge.junction] ?? 0, alongAvenue) : undefined;
     const toLine = e.len - c.s;
     if (light === RED || (light === YELLOW && toLine > 2 + (c.v * c.v) / 8)) gap = Math.min(gap, toLine - 0.6);
+    // at a stop sign: halt at the line, then go once nothing is coming on the through road
+    let held = false;
+    if (control && nextEdge && mustStop(control, alongAvenue)) {
+      if (!c.waited && c.v < 0.3 && toLine < 3) c.waited = true;
+      held = !c.waited || !wayClear(t, nextEdge.junction, alongAvenue, busPts);
+      if (held) gap = Math.min(gap, toLine - 0.6);
+    }
     const limit = e.kind === "lane" ? CRUISE : TURN_SPEED;
     const want = gap <= 0 ? 0 : Math.min(limit, Math.sqrt(2 * 2.5 * gap));
     c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v));
     if (c.v < 0) c.v = 0;
     c.s += c.v * dt;
     if (c.s >= e.len) {
-      if (!nextEdge || !mayEnter || light === RED) {
+      if (!nextEdge || !mayEnter || light === RED || held) {
         c.s = e.len - 0.01;
         c.v = 0;
       } else {
@@ -129,15 +171,30 @@ export function stepTraffic(t: Traffic, dt: number, busPts: readonly { x: number
           if (l) l.n = Math.max(0, l.n - 1);
         }
         c.s -= e.len;
+        c.waited = false;
         c.edge = nextEdge.id;
         c.next = -1;
       }
     }
     const cur = net.edges[c.edge];
     if (cur) {
+      if (c.next < 0) {
+        const outs = net.nodes[cur.to]?.out ?? [];
+        c.next = outs[Math.floor(Math.random() * outs.length)] ?? -1;
+      }
+      // blinkers: on before the turn and through it
+      const turn = cur.kind === "lane" ? net.edges[c.next]?.kind : cur.kind;
+      const close = cur.kind !== "lane" || cur.len - c.s < SIGNAL_AHEAD;
+      c.signal = close && turn === "left" ? -1 : close && turn === "right" ? 1 : 0;
+      // a right turn is made from the kerb-side lane, where the corner has no bulge-out in the way
+      const junction = cur.kind === "lane" ? (net.edges[c.next]?.junction ?? -1) : cur.junction;
+      const kerbLane = turn === "right" && t.controls[junction] === "signal" && (cur.kind !== "lane" || cur.len - c.s < RIGHT_LANE_AHEAD);
+      const drift = 0.25 * c.v * dt;
+      c.lat += Math.max(-drift, Math.min(drift, (kerbLane ? RIGHT_LANE_SHIFT : 0) - c.lat));
       pointAt(cur, c.s, tmp);
-      c.x = tmp.x;
-      c.z = tmp.z;
+      // the driver's right is (-tz, tx)
+      c.x = tmp.x - tmp.tz * c.lat;
+      c.z = tmp.z + tmp.tx * c.lat;
       c.heading = Math.atan2(tmp.tx, tmp.tz);
     }
   }

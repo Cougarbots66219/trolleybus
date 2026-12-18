@@ -16,6 +16,7 @@ const KEYS: [string, string][] = [
   ["V · R", "Dewire on purpose · restring the poles"],
   ["P", "Lower / raise the poles (battery running)"],
   ["C", "Camera: chase, driver, poles, overhead"],
+  ["G", "Training mode: an instructor says when to signal and turn"],
   ["Space · H · T", "Handbrake · horn · tow to the wires"],
 ];
 
@@ -43,6 +44,7 @@ function Choice<T extends string>({ label, value, options, onPick }: { label: st
 const TIMES: readonly TimeOfDay[] = ["day", "sunset", "night"];
 const WEATHERS: readonly Weather[] = ["clear", "rain", "fog"];
 const QUALITIES = ["high", "low"] as const;
+const ON_OFF = ["off", "on"] as const;
 
 export function Menu() {
   const ui = useUi();
@@ -124,6 +126,7 @@ export function Menu() {
                   ["Dewires", String(g.dewires)],
                   ["Collisions", String(g.crashes)],
                   ["Red lights run", String(g.redLights)],
+                  ["Stop signs run", String(g.stopSignsRun)],
                 ] as const
               ).map(([k, v]) => (
                 <div key={k}>
@@ -140,9 +143,9 @@ export function Menu() {
                 Drive a 40-foot electric trolleybus through the city. Your power comes down two <span className="text-foreground">collector poles</span> from the overhead wires, so stay under them.
               </p>
               <p>
-                Drive your line from <span className="text-foreground">{from}</span> to <span className="text-foreground">{destination(g)}</span>, calling at every stop on the way, then drive it back. Signal before a junction to throw the <span className="text-foreground">wire switch</span> your way, and take curves and switches slowly, or the poles will jump the wire.
+                Drive your line from <span className="text-foreground">{from}</span> to <span className="text-foreground">{destination(g)}</span>, calling at the stops on the way, then drive it back. When nobody is waiting and no passenger has rung the <span className="text-foreground">stop request</span> bell, you may drive straight past a stop. Signal before a junction to throw the <span className="text-foreground">wire switch</span> your way, and take curves and switches slowly, or the poles will jump the wire.
               </p>
-              <p>If they do, stop under the wires and restring. Off the wires the bus crawls on its battery. Wait for green at the <span className="text-foreground">stoplights</span>.</p>
+              <p>If they do, stop under the wires and restring. Off the wires the bus crawls on its battery. Wait for green at the <span className="text-foreground">stoplights</span>; at a two-way stop the bus route goes straight through. New here? Turn on <span className="text-foreground">training mode</span>.</p>
             </div>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
               {KEYS.map(([k, v]) => (
@@ -161,6 +164,7 @@ export function Menu() {
             <Choice label="Time of day" value={ui.time} options={TIMES} onPick={(time) => setUi({ time })} />
             <Choice label="Weather" value={ui.weather} options={WEATHERS} onPick={(weather) => setUi({ weather })} />
             <Choice label="Graphics" value={ui.quality} options={QUALITIES} onPick={(quality) => setUi({ quality })} />
+            <Choice label="Training mode" value={ui.training ? "on" : "off"} options={ON_OFF} onPick={(v) => setUi({ training: v === "on" })} />
           </div>
           {ui.ready ? (
             <button

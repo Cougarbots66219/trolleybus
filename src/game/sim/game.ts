@@ -17,10 +17,11 @@ import {
   toggleDoors,
   type Signal,
 } from "./bus";
+import { type Bulb, cornerBulbs } from "./bulbs";
 import { type Line, type Stop, buildLines } from "./lines";
 import { type Kind, type Network, type Path, buildNetwork, findPath, nearestOnNetwork } from "./network";
-import { GRID_AVENUES, GRID_STREETS, wiredLink } from "./routes";
-import { type LightAhead, RED, crossingAt, lightAhead, signalOffset, signalState } from "./signals";
+import { GRID_AVENUES, GRID_STREETS, wireOffset, wiredLink } from "./routes";
+import { type LightAhead, RED, controlAt, crossingAt, lightAhead, mustStop, signalOffset, signalState } from "./signals";
 import { type Traffic, createTraffic, recycleTraffic, stepTraffic } from "./traffic";
 
 export type { Line, Stop } from "./lines";
@@ -75,6 +76,8 @@ export interface Game {
   tripStops: number;
   trafficTimer: number;
   service: { state: "idle" | "alighting" | "boarding" | "done"; timer: number; toAlight: number; toBoard: number };
+  /** a passenger on board wants off at the next stop: the bell rings once the bus comes within `at` metres */
+  request: { will: boolean; at: number; rung: boolean };
   inZone: boolean;
   curbGap: number;
   passengers: number;
@@ -85,7 +88,11 @@ export interface Game {
   crashes: number;
   /** red lights driven through: the driver is only warned, it costs nothing */
   redLights: number;
-  /** the next stoplight ahead of the bus, when it is on a road that has them */
+  /** stop signs driven through without stopping: also only a warning */
+  stopSignsRun: number;
+  /** the bus has come to a halt at the stop sign ahead of it */
+  stoppedAtSign: boolean;
+  /** the next stoplight or stop sign ahead of the bus, when it is on a road that has them */
   light: LightAhead | null;
   inCrossing: boolean;
   carried: number;
@@ -105,8 +112,7 @@ function charge(g: Game, amount: number) {
   g.earnings = Math.max(0, g.earnings - amount);
 }
 
-/** How far the wires hang from the road's centre line: clear of the kerb, so corners stay over the road. */
-export const wireOffset = (w: number) => (w >= 24 ? 6.5 : 4);
+export { wireOffset } from "./routes";
 
 export function buildWireNetwork(): Network {
   // crossings are listed for every wide road, but wires hang only along the lines
@@ -123,6 +129,7 @@ interface City {
   trafficNet: Network;
   lines: Line[];
   allStops: Stop[];
+  stopBulbs: Bulb[];
 }
 let city: City | null = null;
 /** The wires, traffic lanes and lines never change, so they are built once. */
@@ -133,6 +140,9 @@ function getCity(): City {
   }
   return city;
 }
+
+/** Every sidewalk bulge-out of the city: one at each stop, four at each two-way stop crossing. */
+export const cityBulbs = (): Bulb[] => [...getCity().stopBulbs, ...cornerBulbs()];
 
 /** Where a trip of a line begins and ends in the line's stop list. */
 function tripRange(line: Line, trip: 0 | 1): { first: number; end: number } {
@@ -173,6 +183,7 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
     tripStops: range.end - range.first + 1,
     trafficTimer: 0,
     service: { state: "idle", timer: 0, toAlight: 0, toBoard: 0 },
+    request: { will: false, at: 0, rung: false },
     inZone: false,
     curbGap: 0,
     passengers: 0,
@@ -182,6 +193,8 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
     dewires: 0,
     crashes: 0,
     redLights: 0,
+    stopSignsRun: 0,
+    stoppedAtSign: false,
     light: null,
     inCrossing: false,
     carried: 0,
@@ -282,7 +295,39 @@ function setActiveStop(g: Game, id: number) {
   // a relaxed city timetable: about 12 mph door to door, plus time to load
   g.legAllowance = Math.round((g.nav.path?.dist ?? 300) / 4.5 + 40);
   const st = g.stops[id];
-  if (st) st.waiting = id === g.tripEnd ? 0 : 2 + Math.floor(Math.random() * 8);
+  const last = id === g.tripEnd;
+  // some stops have nobody waiting, and not every stop is asked for by someone on board
+  if (st) st.waiting = last || Math.random() < NOBODY_WAITING ? 0 : 1 + Math.floor(Math.random() * 8);
+  const dist = g.nav.path?.dist ?? 300;
+  g.request = { will: !last && g.passengers > 0 && Math.random() < REQUEST_CHANCE, at: Math.min(dist * 0.8, PASS_NOTICE + Math.random() * 150), rung: false };
+}
+
+/** How often a stop has nobody waiting, and how often someone on board asks for the next stop. */
+const NOBODY_WAITING = 0.3;
+const REQUEST_CHANCE = 0.6;
+/** From this far out the driver is told when a stop may be driven past. */
+export const PASS_NOTICE = 150;
+
+/** Whether the bus has to call at the stop it is heading for: it is the terminal, someone waits there, or someone on board asked for it. */
+export function stopNeeded(g: Game): boolean {
+  const st = g.stops[g.activeStop];
+  return !!st && (g.activeStop === g.tripEnd || st.waiting > 0 || g.request.will);
+}
+
+/** The stop ahead is close and nobody needs it: the driver may carry straight on. */
+export function mayPassStop(g: Game): boolean {
+  return g.activeStop >= 0 && !stopNeeded(g) && g.service.state === "idle" && !!g.nav.path && g.nav.path.dist < PASS_NOTICE;
+}
+
+/** Rings the bell when a passenger asks for the next stop. */
+function stepRequest(g: Game) {
+  const r = g.request;
+  if (!r.will || r.rung) return;
+  if ((g.nav.path && g.nav.path.dist < r.at) || g.legTime > 90) {
+    r.rung = true;
+    g.fx.push("bell");
+    say(g, `Stop requested: a passenger wants off at ${g.stops[g.activeStop]?.name ?? "the next stop"}.`, "info", 4);
+  }
 }
 
 export function startShift(g: Game) {
@@ -294,6 +339,8 @@ export function startShift(g: Game) {
   g.dewires = 0;
   g.crashes = 0;
   g.redLights = 0;
+  g.stopSignsRun = 0;
+  g.stoppedAtSign = false;
   g.carried = 0;
   g.perfect = 0;
   g.activeStop = -1;
@@ -307,7 +354,7 @@ export function startShift(g: Game) {
   say(g, `Line ${line.def.id} ${line.def.name} to ${destination(g)}. Pull up at the highlighted stop and open the doors (F).`, "info", 8);
 }
 
-function completeStop(g: Game, leftBehind: boolean) {
+function completeStop(g: Game, leftBehind: boolean, passed = false) {
   const late = g.legTime - g.legAllowance;
   g.served++;
   let note: string;
@@ -318,6 +365,7 @@ function completeStop(g: Game, leftBehind: boolean) {
   } else {
     note = "Stop served";
   }
+  if (passed) note = `Nobody for that stop: passed. ${note}`;
   if (leftBehind) {
     charge(g, LEFT_BEHIND_PENALTY);
     note += ` · passengers left behind −$${LEFT_BEHIND_PENALTY}`;
@@ -351,12 +399,18 @@ function stepService(g: Game, dt: number) {
   g.curbGap = st.curb - right - HALF_WIDTH;
   const aligned = fx * st.dirX + fz * st.dirZ > 0.92;
   g.inZone = aligned && along > -9 && along < 5 && g.curbGap < 4.6 && g.curbGap > -1.5;
+  // nobody waiting and no stop request: driving past the stop is as good as serving it
+  if (!stopNeeded(g) && sv.state === "idle" && !b.doorsOpen && aligned && along > 7 && along < 60 && Math.abs(right) < 14) {
+    completeStop(g, false, true);
+    return;
+  }
 
   const started = sv.state !== "idle";
   if (g.inZone && b.doorsOpen && b.doors > 0.95) {
     if (sv.state === "idle") {
       const last = g.activeStop === g.tripEnd;
-      sv.toAlight = last ? g.passengers : Math.min(g.passengers, Math.round(g.passengers * (0.3 + Math.random() * 0.4)));
+      // people get off only where the bus ends its trip or where somebody rang the bell
+      sv.toAlight = last ? g.passengers : g.request.will ? Math.max(1, Math.min(g.passengers, Math.round(g.passengers * (0.15 + Math.random() * 0.35)))) : 0;
       sv.toBoard = last ? 0 : Math.min(st.waiting, CAPACITY - (g.passengers - sv.toAlight));
       sv.state = "alighting";
       sv.timer = 0;
@@ -443,7 +497,10 @@ function handleEvents(g: Game) {
   b.events.length = 0;
 }
 
-/** Watches the stoplights: tells the driver what the next one shows, and warns when a red one is run. */
+/** A halt this close to the line counts as stopping for a stop sign. */
+const STOP_SIGN_REACH = 14;
+
+/** Watches the stoplights and stop signs: tells the driver what the next one shows, and warns when a red one is run. */
 function stepLights(g: Game) {
   const b = g.bus;
   const fx = Math.sin(b.heading);
@@ -451,13 +508,22 @@ function stepLights(g: Game) {
   const x = b.x + fx * 8.6;
   const z = b.z + fz * 8.6;
   g.light = lightAhead(x, z, fx, fz, g.clock);
+  if (g.light?.control === "stop" && g.light.dist < STOP_SIGN_REACH && Math.abs(b.v) < 0.3) g.stoppedAtSign = true;
   const crossing = crossingAt(x, z);
   if (crossing && !g.inCrossing && b.v > 1) {
-    if (signalState(g.clock, signalOffset(crossing.x, crossing.z), Math.abs(fz) > Math.abs(fx)) === RED) {
-      g.redLights++;
-      say(g, "That light was red! Wait for green at the stoplights.", "bad", 5);
+    const alongAvenue = Math.abs(fz) > Math.abs(fx);
+    const control = controlAt(crossing.x, crossing.z);
+    if (control === "signal") {
+      if (signalState(g.clock, signalOffset(crossing.x, crossing.z), alongAvenue) === RED) {
+        g.redLights++;
+        say(g, "That light was red! Wait for green at the stoplights.", "bad", 5);
+      }
+    } else if (mustStop(control, alongAvenue) && !g.stoppedAtSign) {
+      g.stopSignsRun++;
+      say(g, "That was a stop sign! Stop first, then go when the way is clear.", "bad", 5);
     }
   }
+  if (!crossing && g.inCrossing) g.stoppedAtSign = false;
   g.inCrossing = !!crossing;
 }
 
@@ -506,6 +572,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
     g.cooldown.gear = 4;
     say(g, "The bus is in neutral. Shift to D (X) to drive.", "info", 3);
   }
+  stepRequest(g);
   stepService(g, dt);
   g.navTimer -= dt;
   if (g.navTimer <= 0) {

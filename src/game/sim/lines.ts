@@ -1,5 +1,6 @@
 // The trolleybus lines: fixed routes across the city with their stops in order, like a real timetable.
 // Pure TypeScript: no React, no three.js.
+import { type Bulb, bulbDepth, stopBulb } from "./bulbs";
 import { type Edge, type Kind, type Network, type Pt, type Sample, pointAt } from "./network";
 import { GRID_AVENUES, GRID_STREETS, LINE_SHAPES, type LineShape } from "./routes";
 import { crossStreets } from "./streets";
@@ -15,6 +16,7 @@ export interface Stop {
   z: number;
   dirX: number;
   dirZ: number;
+  /** metres from the lane centre to the kerb the bus pulls up to: the face of the stop's bulge-out */
   curb: number;
   edge: number;
   s: number;
@@ -147,7 +149,7 @@ function stopSpots(net: Network, path: number[], legs: number[], shape: LineShap
   return chosen;
 }
 
-export function buildLines(net: Network): { lines: Line[]; allStops: Stop[] } {
+export function buildLines(net: Network): { lines: Line[]; allStops: Stop[]; stopBulbs: Bulb[] } {
   const lines: Line[] = [];
   for (const shape of LINE_SHAPES) {
     const { path, legs } = walk(net, shape);
@@ -165,7 +167,7 @@ export function buildLines(net: Network): { lines: Line[]; allStops: Stop[] } {
         z: tmp.z,
         dirX: tmp.tx,
         dirZ: tmp.tz,
-        curb: e.curb,
+        curb: e.curb - bulbDepth(e.curb),
         edge: e.id,
         s: st.s,
         shelter: st.shelter,
@@ -193,5 +195,11 @@ export function buildLines(net: Network): { lines: Line[]; allStops: Stop[] } {
       allStops.push(st);
     }
   }
-  return { lines, allStops };
+  // the sidewalk comes out to the bus at every stop
+  const stopBulbs = allStops.flatMap((st) => {
+    const e = net.edges[st.edge];
+    const bulb = e ? stopBulb(e, st.s) : null;
+    return bulb ? [bulb] : [];
+  });
+  return { lines, allStops, stopBulbs };
 }

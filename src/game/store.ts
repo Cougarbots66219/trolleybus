@@ -30,9 +30,11 @@ export interface Ui {
   ready: boolean;
   /** "low" drops shadows and renders at the screen's base resolution, for slower computers */
   quality: "high" | "low";
+  /** training mode: an instructor says what to do next, above all when to turn */
+  training: boolean;
 }
 
-let ui: Ui = { time: "day", weather: "clear", camera: "chase", paused: false, sound: true, ready: false, quality: "high" };
+let ui: Ui = { time: "day", weather: "clear", camera: "chase", paused: false, sound: true, ready: false, quality: "high", training: false };
 const listeners = new Set<() => void>();
 
 export const getUi = () => ui;

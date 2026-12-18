@@ -14,6 +14,8 @@ import { frameFx, getGame, getUi } from "../store";
 
 const CAR_URLS = [carRed.url, carYellow.url, carGreen.url, carPurple.url];
 const CAR_SCALE = 1.62;
+const BLINKER_BOX = new THREE.BoxGeometry(0.28, 0.2, 0.28);
+const BLINKER_MAT = new THREE.MeshBasicMaterial({ color: "#ff9a1a", toneMapped: false });
 
 export function TrafficView() {
   const a = useGLTF(CAR_URLS[0] ?? "");
@@ -29,23 +31,39 @@ export function TrafficView() {
       copy.traverse((o) => {
         o.castShadow = true;
       });
-      return copy;
+      // blinkers on the four corners; the car's own left is +x
+      const sides = [1, -1].map((side) => {
+        const group = new THREE.Group();
+        for (const end of [1, -1]) {
+          const lamp = new THREE.Mesh(BLINKER_BOX, BLINKER_MAT);
+          lamp.position.set((side * 0.86) / CAR_SCALE, 0.72 / CAR_SCALE, (end * 1.95) / CAR_SCALE);
+          lamp.scale.setScalar(1 / CAR_SCALE);
+          group.add(lamp);
+        }
+        group.visible = false;
+        copy.add(group);
+        return group;
+      });
+      return { copy, left: sides[0], right: sides[1] };
     });
   }, [a, b, c, d]);
   useFrame(() => {
     const list = getGame().traffic.cars;
+    const blinkOn = (getGame().clock * 1.5) % 1 < 0.5;
     for (let i = 0; i < cars.length; i++) {
       const car = list[i];
-      const obj = cars[i];
-      if (!car || !obj) continue;
-      obj.position.set(car.x, 0, car.z);
-      obj.rotation.y = car.heading;
+      const view = cars[i];
+      if (!car || !view) continue;
+      view.copy.position.set(car.x, 0, car.z);
+      view.copy.rotation.y = car.heading;
+      if (view.left) view.left.visible = blinkOn && car.signal === -1;
+      if (view.right) view.right.visible = blinkOn && car.signal === 1;
     }
   });
   return (
     <>
       {cars.map((o, i) => (
-        <primitive key={i} object={o} />
+        <primitive key={i} object={o.copy} />
       ))}
     </>
   );

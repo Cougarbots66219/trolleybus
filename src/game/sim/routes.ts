@@ -16,6 +16,9 @@ const trunks = (roads: NamedRoad[]) => roads.flatMap((r, i) => (r.w >= TRUNK ? [
 const TRUNK_AVENUES = trunks(GRID_AVENUES);
 const TRUNK_STREETS = trunks(GRID_STREETS);
 
+/** How far the wires hang from the road's centre line: clear of the kerb, so corners stay over the road. */
+export const wireOffset = (w: number) => (w >= 24 ? 6.5 : 4);
+
 /** A crossing as [number of the wide avenue, number of the wide street]. */
 export type Corner = [number, number];
 
@@ -157,3 +160,9 @@ for (const line of LINE_SHAPES) {
 
 /** Whether an overhead wire runs from one crossing of wide roads to the neighbouring one. */
 export const wiredLink = (i: number, j: number, i2: number, j2: number) => links.has(linkKey(i, j, i2, j2));
+
+/** Whether a bus route runs along the avenue, and along the street, at a crossing of wide roads. */
+export function wiredAt(i: number, j: number): { avenue: boolean; street: boolean } {
+  const either = (i2: number, j2: number) => wiredLink(i, j, i2, j2) || wiredLink(i2, j2, i, j);
+  return { avenue: either(i, j - 1) || either(i, j + 1), street: either(i - 1, j) || either(i + 1, j) };
+}

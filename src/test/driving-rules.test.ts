@@ -320,7 +320,8 @@ describe("stoplights", () => {
     const tnet = buildTrafficNetwork();
     const traffic = createTraffic(tnet, 1);
     const car = traffic.cars[0];
-    const lane = tnet.edges.find((e) => e.kind === "lane" && e.heading === 1 && e.len > 60 && (tnet.nodes[e.to]?.out.length ?? 0) > 0);
+    // a lane that leads to a crossing with a stoplight: side-street crossings have stop signs instead
+    const lane = tnet.edges.find((e) => e.kind === "lane" && e.heading === 1 && e.len > 60 && traffic.controls[tnet.edges[tnet.nodes[e.to]?.out[0] ?? -1]?.junction ?? -1] === "signal");
     if (!car || !lane) throw new Error("no car or lane");
     const junction = tnet.edges[tnet.nodes[lane.to]?.out[0] ?? -1]?.junction ?? -1;
     const offset = traffic.offsets[junction] ?? 0;

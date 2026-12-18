@@ -127,6 +127,10 @@ export function playFx(ev: string) {
       burst(0.9, 900, "bandpass", 0.5, 2);
       tone(70, 0.4, 0.5, 0, "square");
       break;
+    case "bell":
+      tone(1318, 0.5, 0.3);
+      tone(1046, 0.7, 0.3, 0.22);
+      break;
     case "contact":
       burst(0.18, 4000, "highpass", 0.45);
       tone(120, 0.25, 0.3, 0.02, "triangle");
@@ -178,4 +182,22 @@ export function updateAudio(b: Bus, horn: boolean, time: number) {
     blinkAt = time + 0.42;
     tone(1900, 0.03, 0.06, 0, "square");
   }
+}
+
+let spoken = "";
+/** The training instructor's voice, in the browser's own speech; silent when the sound is off. */
+export function speak(text: string, on: boolean) {
+  const synth = typeof window === "undefined" ? undefined : window.speechSynthesis;
+  if (!synth) return;
+  if (!on || !text) {
+    if (spoken) synth.cancel();
+    spoken = "";
+    return;
+  }
+  if (text === spoken) return;
+  spoken = text;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 1.05;
+  synth.speak(u);
 }

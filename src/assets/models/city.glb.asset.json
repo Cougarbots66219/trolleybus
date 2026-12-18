@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "asset_id": "2a364bcb-0efd-419d-ad80-edb5052b7fc5",
+  "asset_id": "79240ba0-5c0c-43b5-9e0e-d5a0b69b482a",
   "project_id": "24168510-82c3-4946-9e2f-5961ab681f11",
-  "url": "/__l5e/assets-v1/2a364bcb-0efd-419d-ad80-edb5052b7fc5/city.glb",
-  "r2_key": "a/v1/24168510-82c3-4946-9e2f-5961ab681f11/2a364bcb-0efd-419d-ad80-edb5052b7fc5/city.glb",
+  "url": "/__l5e/assets-v1/79240ba0-5c0c-43b5-9e0e-d5a0b69b482a/city.glb",
+  "r2_key": "a/v1/24168510-82c3-4946-9e2f-5961ab681f11/79240ba0-5c0c-43b5-9e0e-d5a0b69b482a/city.glb",
   "original_filename": "city.glb",
-  "size": 16996772,
+  "size": 16916116,
   "content_type": "model/gltf-binary",
-  "created_at": "2026-12-17T02:14:46Z"
+  "created_at": "2026-12-18T15:12:02Z"
 }

@@ -1,10 +1,11 @@
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import * as THREE from "three";
 
-import { playFx, setMuted, startAudio, updateAudio } from "./audio";
+import { playFx, setMuted, speak, startAudio, updateAudio } from "./audio";
 import { installDebug } from "./debug";
 import { Atmosphere } from "./scene/Atmosphere";
+import { Bulbs } from "./scene/Bulbs";
 import { BusLanes } from "./scene/BusLanes";
 import { BusView } from "./scene/BusView";
 import { CameraRig } from "./scene/CameraRig";
@@ -15,16 +16,32 @@ import { StreetSigns } from "./scene/StreetSigns";
 import { WireCam } from "./scene/WireCam";
 import { Wires } from "./scene/Wires";
 import { actionDewire, actionDoors, actionGear, actionPoles, actionRestring, actionShift, actionSignal, actionTow, stepGame } from "./sim/game";
+import { trainingCue } from "./sim/training";
 import { frameFx, getGame, getUi, input, nextCamera, setUi, useUi } from "./store";
 import { Hud } from "./ui/Hud";
 import { Menu } from "./ui/Menu";
 
 /** The one place the simulation, sound and one-shot effects advance, before anything draws. */
 function Stepper() {
+  const coach = useRef({ at: 0, key: "" });
   useFrame((_, delta) => {
     const g = getGame();
     frameFx.length = 0;
-    if (getUi().paused) return;
+    const ui = getUi();
+    // the training instructor speaks each new instruction once
+    const c = coach.current;
+    if (!ui.training || ui.paused || g.phase !== "driving") {
+      if (c.key) speak("", false);
+      c.key = "";
+    } else if (g.clock < c.at || g.clock - c.at > 0.25) {
+      c.at = g.clock;
+      const cue = trainingCue(g);
+      if (cue && cue.key !== c.key) {
+        c.key = cue.key;
+        speak(cue.say, ui.sound);
+      }
+    }
+    if (ui.paused) return;
     let left = Math.min(delta, 0.05);
     while (left > 1e-5) {
       const h = Math.min(left, 1 / 60);
@@ -60,6 +77,7 @@ function useKeyboard() {
       const g = getGame();
       if (e.code === "Escape" && g.phase === "driving") setUi({ paused: !getUi().paused });
       if (e.code === "KeyC") nextCamera();
+      if (e.code === "KeyG") setUi({ training: !getUi().training });
       if (e.code === "KeyM") {
         const sound = !getUi().sound;
         setUi({ sound });
@@ -124,6 +142,7 @@ export default function Game() {
         </Suspense>
         <Wires net={net} />
         <BusLanes net={net} />
+        <Bulbs />
         <StopsLayer />
         <StreetSigns />
         <StopLights />

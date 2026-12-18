@@ -3,8 +3,9 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import { DIRS } from "../sim/network";
-import { GRID_AVENUES, GRID_STREETS } from "../sim/routes";
-import { GREEN_TIME, SIGNAL_CYCLE, YELLOW_TIME, signalOffset } from "../sim/signals";
+import { bulbDepth } from "../sim/bulbs";
+import { GRID_AVENUES, GRID_STREETS, wireOffset } from "../sim/routes";
+import { GREEN_TIME, SIGNAL_CYCLE, YELLOW_TIME, crossingControl, mustStop, signalOffset } from "../sim/signals";
 import { TILE_H, TILE_W } from "../sim/world";
 import { getGame, useUi } from "../store";
 import { viewRange } from "../view";
@@ -20,6 +21,42 @@ const LAMP_STEP = 0.62;
 const POST_BACK = 0.6;
 const POST_ALONG = 2.4;
 
+const SIGN_Y = 2.7;
+const SIGN_HALF = 0.46;
+const SIGN_POST_H = 3.2;
+
+/** A red octagon with STOP on it; everything outside the octagon is cut away. */
+function makeStopSign(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const octagon = (r: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI / 8 + (i * Math.PI) / 4;
+        ctx.lineTo(128 + r * Math.cos(a), 128 + r * Math.sin(a));
+      }
+      ctx.closePath();
+    };
+    octagon(136);
+    ctx.fillStyle = "#f2efe6";
+    ctx.fill();
+    octagon(124);
+    ctx.fillStyle = "#b3201c";
+    ctx.fill();
+    ctx.fillStyle = "#f2efe6";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = 'bold 86px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    ctx.fillText("STOP", 128, 134);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** Posts and housings (lit by the scene) and the lamps (which light themselves) of one district. */
 class LightBuilder {
   pos: number[] = [];
@@ -30,6 +67,10 @@ class LightBuilder {
   lampUv: number[] = [];
   lampInfo: number[] = [];
   lampIdx: number[] = [];
+  signPos: number[] = [];
+  signNor: number[] = [];
+  signUv: number[] = [];
+  signIdx: number[] = [];
 
   box(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, grey: number) {
     const h = [hx, hy, hz];
@@ -80,6 +121,35 @@ class LightBuilder {
       }
       this.lampIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
+  }
+
+  /** One stop sign on a post, facing traffic that drives in direction `h`. */
+  stopSign(x: number, z: number, h: number) {
+    const d = DIRS[h] ?? { x: 0, z: 1 };
+    const alongX = d.x !== 0;
+    this.box(x, SIGN_POST_H / 2, z, 0.05, SIGN_POST_H / 2, 0.05, 0.42);
+    const fx = x - d.x * 0.09;
+    const fz = z - d.z * 0.09;
+    // the grey back of the plate
+    this.box(x - d.x * 0.06, SIGN_Y, z - d.z * 0.06, alongX ? 0.015 : 0.3, 0.3, alongX ? 0.3 : 0.015, 0.5);
+    const rx = -d.z;
+    const rz = d.x;
+    const base = this.signPos.length / 3;
+    for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      this.signPos.push(fx + rx * su * SIGN_HALF, SIGN_Y + sv * SIGN_HALF, fz + rz * su * SIGN_HALF);
+      this.signNor.push(-d.x, 0, -d.z);
+      this.signUv.push((su + 1) / 2, (sv + 1) / 2);
+    }
+    this.signIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  signs(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.signPos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.signNor, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(this.signUv, 2));
+    g.setIndex(this.signIdx);
+    return g;
   }
 
   body(): THREE.BufferGeometry {
@@ -135,10 +205,12 @@ void main() {
   #include <fog_fragment>
 }`;
 
-/** Stoplights at every crossing of two wide roads, drawn one district at a time. */
+/** Stoplights where bus routes meet or turn, stop signs for the side road everywhere else; drawn one district at a time. */
 export function StopLights() {
   const { weather, quality } = useUi();
-  const { chunks, bodyMat, lampMat } = useMemo(() => {
+  const { chunks, bodyMat, lampMat, signMat, signTexture } = useMemo(() => {
+    const signTexture = makeStopSign();
+    const signMat = new THREE.MeshStandardMaterial({ map: signTexture, alphaTest: 0.5, roughness: 0.6, side: THREE.DoubleSide });
     const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
     const lampMat = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),
@@ -148,8 +220,9 @@ export function StopLights() {
       side: THREE.DoubleSide,
     });
     const builders = new Map<string, { x: number; z: number; b: LightBuilder }>();
-    for (const a of GRID_AVENUES) {
-      for (const s of GRID_STREETS) {
+    const kerbOut = (w: number) => bulbDepth(w / 2 - wireOffset(w));
+    for (const [i, a] of GRID_AVENUES.entries()) {
+      for (const [j, s] of GRID_STREETS.entries()) {
         const ix = Math.round(a.c / TILE_W);
         const iz = Math.round(s.c / TILE_H);
         const key = `${ix}:${iz}`;
@@ -159,10 +232,19 @@ export function StopLights() {
           builders.set(key, chunk);
         }
         const offset = signalOffset(a.c, s.c);
+        const control = crossingControl(i, j);
         for (let h = 0; h < 4; h++) {
           const d = DIRS[h] ?? { x: 0, z: 1 };
           const road = h % 2 === 0 ? a : s;
           const cross = h % 2 === 0 ? s : a;
+          if (control !== "signal") {
+            // a two-way stop: only the side road has signs, on the near right corner, out on the bulge-out
+            if (!mustStop(control, h % 2 === 0)) continue;
+            const back = cross.w / 2 + 0.9;
+            const out = road.w / 2 - kerbOut(road.w) + 0.5;
+            chunk.b.stopSign(a.c - d.x * back - d.z * out, s.c - d.z * back + d.x * out, h);
+            continue;
+          }
           const along = cross.w / 2 + POST_ALONG;
           const side = road.w / 2 + POST_BACK;
           chunk.b.head(a.c + d.x * along - d.z * side, s.c + d.z * along + d.x * side, h, offset);
@@ -173,18 +255,20 @@ export function StopLights() {
       const group = new THREE.Group();
       const body = new THREE.Mesh(c.b.body(), bodyMat);
       body.castShadow = true;
-      group.add(body, new THREE.Mesh(c.b.lamps(), lampMat));
+      group.add(body, new THREE.Mesh(c.b.lamps(), lampMat), new THREE.Mesh(c.b.signs(), signMat));
       return { x: c.x, z: c.z, group };
     });
-    return { chunks, bodyMat, lampMat };
+    return { chunks, bodyMat, lampMat, signMat, signTexture };
   }, []);
   useEffect(
     () => () => {
       for (const c of chunks) c.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       bodyMat.dispose();
       lampMat.dispose();
+      signMat.dispose();
+      signTexture.dispose();
     },
-    [chunks, bodyMat, lampMat],
+    [chunks, bodyMat, lampMat, signMat, signTexture],
   );
   useFrame(({ camera }) => {
     const time = lampMat.uniforms["uTime"];

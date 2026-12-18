@@ -1,9 +1,10 @@
-import { ArrowLeft, ArrowRight, ArrowUp, BatteryCharging, Camera, DoorOpen, Users, Zap, ZapOff } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, BatteryCharging, GraduationCap, OctagonAlert, Camera, DoorOpen, Users, Zap, ZapOff } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { startAudio } from "../audio";
 import { CURVE_WARN_SPEED, WARN_SWING } from "../sim/bus";
-import { CAPACITY, actionDewire, actionDoors, actionGear, actionPoles, actionRestring, actionSignal, destination, type Game } from "../sim/game";
+import { CAPACITY, mayPassStop, actionDewire, actionDoors, actionGear, actionPoles, actionRestring, actionSignal, destination, type Game } from "../sim/game";
+import { trainingCue } from "../sim/training";
 import { getGame, input, nextCamera, useUi } from "../store";
 import { isTouch, wireCamRect } from "../wirecam";
 import { Minimap } from "./Minimap";
@@ -48,7 +49,12 @@ function read(g: Game) {
     left: g.legAllowance - g.legTime,
     toast: g.toast && g.toast.until > g.clock ? g.toast : null,
     inZone: g.inZone,
-    light: g.light && g.light.dist < 200 ? g.light.state : -1,
+    light: g.light && g.light.dist < 200 && g.light.control === "signal" ? g.light.state : -1,
+    stopSign: !!g.light && g.light.dist < 200 && g.light.control === "stop",
+    cue: trainingCue(g),
+    requested: g.request.rung,
+    waiting: st?.waiting ?? 0,
+    mayPass: mayPassStop(g),
     lightDist: g.light ? Math.round(g.light.dist / 5) * 5 : 0,
     service: g.service.state,
     toBoard: g.service.toBoard,
@@ -177,6 +183,10 @@ export function Hud() {
             <span>{s.pathDist >= 0 ? feet(s.pathDist) : "—"}</span>
             <span className={s.left < 0 ? "text-muted-foreground" : s.left < 15 ? "text-primary" : "text-success"}>{s.left < 0 ? "bonus missed" : `${clock(s.left)} for bonus`}</span>
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider">
+            <span role="status" className={`rounded-sm px-2 py-0.5 ${s.requested ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground/50"}`}>Stop requested</span>
+            {s.mayPass ? <span className="text-success">Nobody waiting: drive past</span> : s.waiting > 0 && s.pathDist >= 0 && s.pathDist < 150 ? <span className="text-muted-foreground">{s.waiting} waiting</span> : null}
+          </div>
         </div>
         {s.pathDist >= 0 && (
           <div className={`${panel} flex items-center gap-3 px-4 py-2`}>
@@ -223,18 +233,31 @@ export function Hud() {
           <button type="button" aria-label="Signal left" aria-pressed={s.signal === -1} onClick={(e) => { actionSignal(g, -1); e.currentTarget.blur(); }} className="pointer-events-auto rounded-sm">
             <ArrowLeft strokeWidth={3} className={`h-9 w-9 ${s.signal === -1 ? `text-success ${blink}` : "text-muted-foreground/30"}`} />
           </button>
-          <div className="flex min-w-24 items-center justify-center gap-2 font-mono text-sm" role="status" aria-label={s.light < 0 ? "No stoplight ahead" : `Stoplight ahead is ${LIGHT_NAME[s.light] ?? ""}`}>
-            <span className="flex gap-1 rounded-full bg-background px-1.5 py-1">
+          <div className="flex min-w-24 items-center justify-center gap-2 font-mono text-sm" role="status" aria-label={s.stopSign ? "Stop sign ahead" : s.light < 0 ? "No stoplight ahead" : `Stoplight ahead is ${LIGHT_NAME[s.light] ?? ""}`}>
+            {s.stopSign && <span className="rounded-sm bg-destructive px-1.5 py-0.5 text-xs font-bold tracking-wider text-destructive-foreground">STOP</span>}
+            <span className={`gap-1 rounded-full bg-background px-1.5 py-1 ${s.stopSign ? "hidden" : "flex"}`}>
               <span className={`h-3 w-3 rounded-full ${s.light === 0 ? "bg-destructive" : "bg-muted"}`} />
               <span className={`h-3 w-3 rounded-full ${s.light === 1 ? "bg-primary" : "bg-muted"}`} />
               <span className={`h-3 w-3 rounded-full ${s.light === 2 ? "bg-success" : "bg-muted"}`} />
             </span>
-            <span className={s.light === 0 ? "text-destructive" : s.light === 2 ? "text-success" : ""}>{s.light < 0 ? "—" : feet(s.lightDist)}</span>
+            <span className={s.light === 0 || s.stopSign ? "text-destructive" : s.light === 2 ? "text-success" : ""}>{s.light < 0 && !s.stopSign ? "—" : feet(s.lightDist)}</span>
           </div>
           <button type="button" aria-label="Signal right" aria-pressed={s.signal === 1} onClick={(e) => { actionSignal(g, 1); e.currentTarget.blur(); }} className="pointer-events-auto rounded-sm">
             <ArrowRight strokeWidth={3} className={`h-9 w-9 ${s.signal === 1 ? `text-success ${blink}` : "text-muted-foreground/30"}`} />
           </button>
         </div>
+        {ui.training && s.cue && (
+          <div role="status" aria-label="Training instructor" className={`${panel} flex max-w-xl items-center gap-3 border-2 px-4 py-2 ${s.cue.urgent ? "border-primary" : "border-border"}`}>
+            {s.cue.arrow === "stop" ? <OctagonAlert className="h-11 w-11 shrink-0 text-destructive" /> : <TurnIcon kind={s.cue.arrow} className={`h-11 w-11 shrink-0 text-primary ${s.cue.urgent ? blink : ""}`} />}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                <GraduationCap className="h-3.5 w-3.5" /> Instructor
+              </div>
+              <div className="font-display text-2xl font-semibold uppercase leading-tight tracking-wide text-primary">{s.cue.title}</div>
+              <div className="text-sm text-foreground">{s.cue.detail}</div>
+            </div>
+          </div>
+        )}
         {s.inZone && (
           <div role="status" className={`${panel} border-success px-5 py-1.5 text-center`}>
             <div className="font-display text-2xl font-semibold uppercase leading-tight tracking-wide text-success">At the stop</div>
@@ -349,7 +372,7 @@ export function Hud() {
         <div className="mt-3 hidden border-t border-border pt-2 text-[0.7rem] leading-relaxed text-muted-foreground pointer-fine:block">
           <b className="text-foreground">Z/X</b> gear · <b className="text-foreground">Q/E</b> signal · <b className="text-foreground">F</b> doors · <b className="text-foreground">V</b> dewire · <b className="text-foreground">R</b> restring
           <br />
-          <b className="text-foreground">P</b> poles · <b className="text-foreground">C</b> camera · <b className="text-foreground">H</b> horn · <b className="text-foreground">Esc</b> menu
+          <b className="text-foreground">P</b> poles · <b className="text-foreground">C</b> camera · <b className="text-foreground">H</b> horn · <b className="text-foreground">G</b> training · <b className="text-foreground">Esc</b> menu
         </div>
       </div>
 
