@@ -442,7 +442,10 @@ describe("street names", () => {
     for (const line of createGame(0).lines) {
       line.stops.forEach((st, i) => {
         const [on = "", cross = ""] = st.name.split(" & ");
-        const alongAvenue = Math.abs(st.dirZ) > Math.abs(st.dirX);
+        // an indoor bay keeps the name of the street the hall opens onto, whichever way the bay faces
+        const alongAvenue = st.transitBay
+          ? NAMED_AVENUES.some((r) => r.name === on)
+          : Math.abs(st.dirZ) > Math.abs(st.dirX);
         const own = (alongAvenue ? NAMED_AVENUES : NAMED_STREETS).find((r) => r.name === on);
         const crossing = (alongAvenue ? NAMED_STREETS : NAMED_AVENUES).find(
           (r) => r.name === cross,

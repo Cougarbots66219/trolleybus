@@ -9,7 +9,29 @@ import {
   findPath,
   pointAt,
 } from "./network";
+import { WIRE_HEIGHT } from "./bus";
 import { TERMINAL_SITE, SECOND_TERMINAL_SITE } from "./world";
+
+/** Underside of the hall roof; the wires hang from it on short drop rods. */
+export const TERMINAL_CEILING = WIRE_HEIGHT + 0.9;
+/**
+ * The hall's road, in the first site's coordinates: one loop with no S-bend. In from the street round
+ * a wide curve, down the east aisle past Bay A, a wide U-turn at the back, up the west aisle past
+ * Bay B, and a wide curve back onto the street well before the next crossing.
+ */
+export const TERMINAL_LAYOUT = {
+  streetZ: 812.2,
+  east: -1212,
+  west: -1238,
+  /** where the bays begin (east aisle) and end (west aisle) */
+  bayStart: 797.2,
+  /** where the aisles meet the U-turn; its radius is half the gap between the aisles */
+  turnZ: 771,
+  /** metres along its bay where the bus stops */
+  stopS: 14,
+  /** the curves between the street and the aisles */
+  radius: 10,
+} as const;
 
 export interface TerminalBay {
   label: string;
@@ -122,8 +144,10 @@ export function connectTerminal(
       e.joints.push(pointAt(e, e.len * s, { x: 0, z: 0, tx: 0, tz: 0 }));
     return e.id;
   };
-  const entry = node(-1203, 812.2),
-    exit = node(-1259, 812.2);
+  const L = TERMINAL_LAYOUT,
+    R = L.radius;
+  const entry = node(L.east + R, L.streetZ),
+    exit = node(L.west - R, L.streetZ);
   const start = original.pts[0];
   if (!start) throw new Error("Empty access lane");
   end.inn = end.inn.filter((id) => id !== original.id);
@@ -137,14 +161,23 @@ export function connectTerminal(
   entry.inn.push(original.id);
   add(entry, exit, "straight", 3); // through street remains available when not serving the terminal
   const remainder = add(exit, end, "lane", 3, [exit, end], original.curb);
-  const north = node(-1211, 804.2),
-    fork = node(-1211, 798.2);
-  const south = node(-1251, 804.2),
-    join = node(-1251, 798.2);
-  const enter = arc(entry, north, -1203, 804.2, "right", 3);
-  const approach = add(north, fork, "lane", 2).id;
-  const leaveLane = add(join, south, "lane", 0).id;
-  const leave = arc(south, exit, -1259, 804.2, "right", 0);
+  const mid = (L.east + L.west) / 2,
+    uTurn = (L.east - L.west) / 2;
+  const north = node(L.east, L.streetZ - R),
+    south = node(L.west, L.streetZ - R);
+  const bayAIn = node(L.east, L.bayStart),
+    bayAOut = node(L.east, L.turnZ);
+  const apex = node(mid, L.turnZ - uTurn);
+  const bayBIn = node(L.west, L.turnZ),
+    bayBOut = node(L.west, L.bayStart);
+  const enter = arc(entry, north, L.east + R, L.streetZ - R, "right", 3);
+  const approach = add(north, bayAIn, "lane", 2).id;
+  const bayA = add(bayAIn, bayAOut, "lane", 2, [bayAIn, bayAOut], 1.9);
+  const turn = [arc(bayAOut, apex, mid, L.turnZ, "left", 2), arc(apex, bayBIn, mid, L.turnZ, "left", 3)];
+  const bayB = add(bayBIn, bayBOut, "lane", 0, [bayBIn, bayBOut], 1.9);
+  const leaveLane = add(bayBOut, south, "lane", 0).id;
+  const leave = arc(south, exit, L.west - R, L.streetZ - R, "right", 0);
+  const path = [enter, approach, bayA.id, ...turn, bayB.id, leaveLane, leave];
   const bays: TerminalBay[] = [];
   for (const [i, route] of routes.entries()) {
     const line = lines.find((l) => l.def.id === route);
@@ -160,24 +193,15 @@ export function connectTerminal(
             )[0]
         : undefined);
     if (!line || !stop) throw new Error(`Route ${route} does not serve terminal access`);
-    const z = i === 0 ? 768.2 : 790.2;
-    const turnIn = i === 0 ? node(-1211, z + 8) : fork;
-    const bayIn = node(-1219, z),
-      bayOut = node(-1243, z);
-    const turnOut = i === 0 ? node(-1251, z + 8) : join;
-    const path = [enter, approach];
-    if (i === 0) path.push(add(fork, turnIn, "lane", 2).id);
-    path.push(arc(turnIn, bayIn, -1219, z + 8, "left", 2));
-    const bayEdge = add(bayIn, bayOut, "lane", 3, [bayIn, bayOut], 1.9);
-    path.push(bayEdge.id, arc(bayOut, turnOut, -1243, z + 8, "left", 3));
-    if (i === 0) path.push(add(turnOut, join, "lane", 0).id);
-    path.push(leaveLane, leave);
+    const bayEdge = i === 0 ? bayA : bayB;
     const oldEdge = stop.edge;
     Object.assign(stop, {
       edge: bayEdge.id,
-      s: 12,
-      x: -1231 + dx,
-      z: z + dz,
+      s: L.stopS,
+      x: (i === 0 ? L.east : L.west) + dx,
+      z: (i === 0 ? L.bayStart - L.stopS : L.turnZ + L.stopS) + dz,
+      dirX: 0,
+      dirZ: i === 0 ? -1 : 1,
       name: streetStop.name,
       transitCenter: name,
       curb: 1.9,

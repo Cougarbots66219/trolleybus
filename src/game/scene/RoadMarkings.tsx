@@ -7,6 +7,9 @@ import { TILE_W, TILE_H } from "../sim/world";
 import { useUi } from "../store";
 import { viewRange } from "../view";
 
+/** Paint lies just above the road surface (y = 0); the polygon offset, not height, keeps it from flickering. */
+const MARK_Y = 0.025;
+
 /** Lane dividers, double yellow center lines, stop bars and zebra crossings, batched by district. */
 export function RoadMarkings() {
   const { weather, quality } = useUi();
@@ -37,7 +40,7 @@ export function RoadMarkings() {
           rz = fx;
         const triangle = (points: number[][]) => {
           for (const [u = 0, v = 0] of points)
-            c?.pos.push(m.x + rx * u + fx * v, 0.09, m.z + rz * u + fz * v);
+            c?.pos.push(m.x + rx * u + fx * v, MARK_Y, m.z + rz * u + fz * v);
           for (let i = 0; i < 3; i++) c?.col.push(0.72, 0.72, 0.68);
         };
         triangle([
@@ -63,22 +66,22 @@ export function RoadMarkings() {
         z1 = m.z + m.d / 2;
       c.pos.push(
         x0,
-        0.09,
+        MARK_Y,
         z0,
         x1,
-        0.09,
+        MARK_Y,
         z1,
         x1,
-        0.09,
+        MARK_Y,
         z0,
         x0,
-        0.09,
+        MARK_Y,
         z0,
         x0,
-        0.09,
+        MARK_Y,
         z1,
         x1,
-        0.09,
+        MARK_Y,
         z1,
       );
       const color = new THREE.Color(m.yellow ? "#d8b544" : "#d5d3c7");

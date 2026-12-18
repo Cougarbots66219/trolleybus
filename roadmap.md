@@ -29,4 +29,10 @@
 - [x] Relocate protected left-turn heads above the inner approach lane and check visibility
 - [x] Keep cars out of painted bus lanes, including right-turn lane changes and recycling
 - [x] Smooth car and bike turning, continuous wheel animation, and pedestrian acceleration and turnaround pauses
-- [ ] Clarify any remaining movement complaints, including whether the player’s bus controls need changes (waiting for the movement question)
+- [x] Movement question answered: cars, bikes and pedestrians (already improved)
+
+- [x] Make both transit centers buildings with roads inside and trolley wire hung from the ceiling
+- [x] Widen the transit center entry and exit curves so leaving onto the road is easier (no sharp left then right)
+- [x] Fix road line markings that float in the air above a street
+- [x] Transit center bays are always a required stop
+- [ ] Line 22 calls at Market Transit Center only on the trip back; add the outbound call if the owner wants it (waiting for their answer)

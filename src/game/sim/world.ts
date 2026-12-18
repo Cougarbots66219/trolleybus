@@ -84,6 +84,29 @@ export const SECOND_TERMINAL_SITE: Box = {
   maxZ: -558.8,
 };
 export const TERMINAL_SITES = [TERMINAL_SITE, SECOND_TERMINAL_SITE];
+/** Each transit center is a hall: walls on the site boundary, with an exit and an entry door on the street side (metres from the site's west wall). */
+export const TERMINAL_WALL = 0.6;
+export const TERMINAL_DOORS = [
+  { from: 20.5, to: 34.5 },
+  { from: 49.5, to: 63.5 },
+] as const;
+export function terminalWalls(s: Box): Box[] {
+  const t = TERMINAL_WALL;
+  const front: Box[] = [];
+  let x = s.minX;
+  for (const d of [...TERMINAL_DOORS, { from: s.maxX - s.minX, to: 0 }]) {
+    if (s.minX + d.from > x)
+      front.push({ minX: x, maxX: s.minX + d.from, minZ: s.maxZ - t, maxZ: s.maxZ });
+    x = s.minX + d.to;
+  }
+  return [
+    { minX: s.minX, maxX: s.minX + t, minZ: s.minZ, maxZ: s.maxZ },
+    { minX: s.maxX - t, maxX: s.maxX, minZ: s.minZ, maxZ: s.maxZ },
+    { minX: s.minX, maxX: s.maxX, minZ: s.minZ, maxZ: s.minZ + t },
+    ...front,
+  ];
+}
+export const TERMINAL_WALLS: Box[] = TERMINAL_SITES.flatMap(terminalWalls);
 export const overlapsTerminal = (b: Box) =>
   TERMINAL_SITES.some(
     (s) => b.minX < s.maxX && b.maxX > s.minX && b.minZ < s.maxZ && b.maxZ > s.minZ,
@@ -123,10 +146,11 @@ function everywhere(x: number, z: number): { x: number; z: number }[] {
   return TILES_X.flatMap((ix) => TILES_Z.map((iz) => ({ x: tileX(ix, x), z: tileZ(iz, z) })));
 }
 
-/** Solid obstacles: buildings and kiosks in every tile of the city. */
-export const OBSTACLES: Box[] = [...allTiles(data.buildings), ...allTiles(data.kiosks)].filter(
-  (b) => !overlapsTerminal(b),
-);
+/** Solid obstacles: buildings and kiosks in every tile of the city, and the transit center walls. */
+export const OBSTACLES: Box[] = [
+  ...[...allTiles(data.buildings), ...allTiles(data.kiosks)].filter((b) => !overlapsTerminal(b)),
+  ...TERMINAL_WALLS,
+];
 
 export const SHELTERS: { x: number; z: number }[] = data.shelters.flatMap((s) =>
   everywhere(s[0] ?? 0, s[1] ?? 0),

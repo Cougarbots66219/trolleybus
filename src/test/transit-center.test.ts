@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { createGame, startShift, stepGame } from "@/game/sim/game";
+import { createGame, startShift, stepGame, stopNeeded } from "@/game/sim/game";
 import { placeOnWire } from "@/game/sim/bus";
 import { findPath, pointAt } from "@/game/sim/network";
 import { roadMarkings } from "@/game/sim/roadmarkings";
 import { GREEN, RED, signalState, pedestrianState } from "@/game/sim/signals";
 import { createStreetLife, stepStreetLife } from "@/game/sim/streetlife";
 import { createTraffic, recycleTraffic, stepTraffic } from "@/game/sim/traffic";
-import { AVENUES, STREETS, OBSTACLES, TERMINAL_SITE, overlapsTerminal } from "@/game/sim/world";
+import {
+  AVENUES,
+  STREETS,
+  OBSTACLES,
+  TERMINAL_SITE,
+  TERMINAL_WALLS,
+  overlapsTerminal,
+} from "@/game/sim/world";
+import { HALF_WIDTH } from "@/game/sim/bus";
+import { TERMINAL_CEILING } from "@/game/sim/terminal";
+import { WIRE_HEIGHT } from "@/game/sim/bus";
 import { isBusLane } from "@/game/sim/buslanes";
 
 describe("off-street terminal", () => {
@@ -61,7 +71,7 @@ describe("off-street terminal", () => {
       expect(g.net.edges[entry]?.kind).toBe("right");
       expect(g.net.edges[exit]?.kind).toBe("right");
     }
-    expect(OBSTACLES.some(overlapsTerminal)).toBe(false);
+    expect(OBSTACLES.filter((o) => !TERMINAL_WALLS.includes(o)).some(overlapsTerminal)).toBe(false);
   });
   it("boards passengers in each bay without colliding with former buildings", () => {
     for (const index of [0, 1, 2, 3]) {
@@ -83,6 +93,69 @@ describe("off-street terminal", () => {
       expect(g.passengers).toBe(2);
       expect(g.crashes).toBe(0);
       expect(g.bus.pole.state).toBe("wire");
+    }
+  });
+});
+
+describe("transit center halls", () => {
+  it("are walled buildings whose wired roads stay clear of the walls and pass through the doors", () => {
+    const g = createGame();
+    expect(TERMINAL_CEILING).toBeGreaterThan(WIRE_HEIGHT + 0.5);
+    for (const t of g.terminals) {
+      const walls = TERMINAL_WALLS.filter(overlapsTerminal).filter(
+        (w) => w.minX >= t.site.minX && w.maxX <= t.site.maxX,
+      );
+      expect(walls.length).toBeGreaterThanOrEqual(6);
+      for (const w of walls) expect(OBSTACLES).toContain(w);
+      const at = { x: 0, z: 0, tx: 0, tz: 0 };
+      for (const id of t.edges) {
+        const e = g.net.edges[id];
+        if (!e) throw new Error("Missing terminal edge");
+        for (let s = 0; s <= e.len; s += 0.5) {
+          pointAt(e, s, at);
+          for (const w of walls) {
+            const dx = Math.max(w.minX - at.x, 0, at.x - w.maxX),
+              dz = Math.max(w.minZ - at.z, 0, at.z - w.maxZ);
+            expect(Math.hypot(dx, dz)).toBeGreaterThan(HALF_WIDTH + 2);
+          }
+        }
+      }
+    }
+  });
+  it("leaves each bay without an S-bend: a long straight, one wide right curve, then room before the crossing", () => {
+    const g = createGame();
+    for (const t of g.terminals)
+      for (const bay of t.bays) {
+        const edges = bay.path.map((id) => g.net.edges[id]);
+        const out = edges.slice(edges.findIndex((e) => e?.id === bay.stop.edge) + 1);
+        const exit = out[out.length - 1];
+        expect(exit?.kind).toBe("right");
+        // a quarter turn of 10 m radius, where the first layout had 8 m
+        expect(exit?.len).toBeGreaterThan(((10 * Math.PI) / 2) * 0.97);
+        // straight road between the last left curve (if any) and the turn onto the street
+        const before = out.slice(0, -1).reverse();
+        const k = before.findIndex((e) => e?.kind !== "lane");
+        const run = before.slice(0, k < 0 ? before.length : k).reduce((n, e) => n + (e?.len ?? 0), 0);
+        const stopRun = k < 0 ? (g.net.edges[bay.stop.edge]?.len ?? 0) - bay.stop.s : 0;
+        expect(run + stopRun).toBeGreaterThanOrEqual(17);
+        // and the street lane it joins runs on before the next crossing
+        const street = g.net.edges[g.net.nodes[exit?.to ?? -1]?.out.find((id) => g.net.edges[id]?.kind === "lane") ?? -1];
+        expect(street?.len).toBeGreaterThanOrEqual(10);
+      }
+  });
+});
+
+describe("transit center calls", () => {
+  it("always has every line call at its transit center bay, even with nobody waiting or asking", () => {
+    for (const index of [0, 1, 2, 3]) {
+      const g = createGame(index, index === 3 ? 0 : 1);
+      startShift(g);
+      g.activeStop = g.stops.findIndex((s) => !!s.transitBay);
+      const st = g.stops[g.activeStop];
+      if (!st) throw new Error("Line has no transit center stop");
+      st.waiting = 0;
+      g.request.will = false;
+      expect(stopNeeded(g)).toBe(true);
     }
   });
 });

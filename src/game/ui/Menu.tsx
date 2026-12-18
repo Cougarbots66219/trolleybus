@@ -186,7 +186,7 @@ export function Menu() {
               </p>
               <p>
                 <span className="text-foreground">Chambers Transit Center</span>: enter the
-                off-street plaza at {g.terminal.streetName}. Line 14 uses Bay A; line 30 uses Bay B.
+                indoor bus hall at {g.terminal.streetName}. Line 14 uses Bay A; line 30 uses Bay B.
                 Market Transit Center serves lines 1 and 22. Follow the wired loops back out.
                 Ordinary street stops use the original sidewalk; only selected stops have
                 bulge-outs.

@@ -393,10 +393,13 @@ export function stopDemand(terminal: boolean, passengers: number, random = Math.
 /** From this far out the driver is told when a stop may be driven past. */
 export const PASS_NOTICE = 150;
 
-/** Whether the bus has to call at the stop it is heading for: it is the terminal, someone waits there, or someone on board asked for it. */
+/** Whether the bus has to call at the stop it is heading for: it is the terminal or a transit center bay, someone waits there, or someone on board asked for it. */
 export function stopNeeded(g: Game): boolean {
   const st = g.stops[g.activeStop];
-  return !!st && (g.activeStop === g.tripEnd || st.waiting > 0 || g.request.will);
+  return (
+    !!st &&
+    (g.activeStop === g.tripEnd || !!st.transitBay || st.waiting > 0 || g.request.will)
+  );
 }
 
 /** The stop ahead is close and nobody needs it: the driver may carry straight on. */

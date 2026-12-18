@@ -4,6 +4,7 @@ import * as THREE from "three";
 
 import { POLE_SPACING, WIRE_HEIGHT } from "../sim/bus";
 import { type Network, type Sample, pointAt } from "../sim/network";
+import { TERMINAL_CEILING } from "../sim/terminal";
 import { AVENUES, STREETS, TILE_W, TILE_H, type RoadSpec } from "../sim/world";
 import { getGame, useUi } from "../store";
 import { viewRange } from "../view";
@@ -143,17 +144,51 @@ function addSpan(
 function buildSuspension(net: Network): Suspension {
   const out: Suspension = { poles: [], cables: [], hangers: [], insulators: [], curvePieces: [] };
   const s: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
-  const terminalEdges = new Set(getGame().terminals.flatMap((t) => t.edges));
-  for (const id of terminalEdges) {
-    const e = net.edges[id];
-    if (!e || e.len < 3) continue;
-    for (const fraction of [0.3, 0.7]) {
-      pointAt(e, e.len * fraction, s);
-      const a: V3 = [s.x - s.tz * 5, TIE_Y, s.z + s.tx * 5];
-      const b: V3 = [s.x + s.tz * 5, TIE_Y, s.z - s.tx * 5];
-      out.poles.push({ x: a[0], z: a[2] }, { x: b[0], z: b[2] });
-      out.cables.push([a, ...slack(a, b, 0.4)]);
-      out.hangers.push({ x: s.x, z: s.z, yaw: Math.atan2(s.tx, s.tz) });
+  // Transit centers: inside the hall the wires hang from the ceiling; the curves through the doors
+  // are tied back to the facade. The street lane past the doors keeps ordinary street spans.
+  const terminalEdges = new Set<number>();
+  for (const t of getGame().terminals) {
+    const site = t.site;
+    for (const id of t.edges) {
+      const e = net.edges[id];
+      if (!e) continue;
+      if (e.pts.every((p) => p.z > site.maxZ)) continue;
+      terminalEdges.add(id);
+      const count = Math.max(1, Math.round(e.len / 7));
+      for (let i = 0; i < count; i++) {
+        pointAt(e, ((i + 0.5) / count) * e.len, s);
+        const nx = -s.tz,
+          nz = s.tx;
+        const yaw = Math.atan2(s.tx, s.tz);
+        for (const side of [-1, 1])
+          out.hangers.push({
+            x: s.x + nx * side * POLE_SPACING,
+            z: s.z + nz * side * POLE_SPACING,
+            yaw,
+          });
+        if (s.z < site.maxZ - 0.5) {
+          // a trapeze: two drop rods from the ceiling carrying a short bar over both wires
+          const half = POLE_SPACING + 0.4;
+          const at = (u: number, y: number): V3 => [s.x + nx * u, y, s.z + nz * u];
+          out.cables.push([
+            at(-half - 0.35, TERMINAL_CEILING),
+            at(-half, HANG_Y),
+            at(half, HANG_Y),
+            at(half + 0.35, TERMINAL_CEILING),
+          ]);
+        } else {
+          const from: V3 = [s.x, HANG_Y, s.z];
+          const to: V3 = [s.x, TERMINAL_CEILING + 0.6, site.maxZ];
+          out.cables.push([from, ...slack(from, to, 0.1)]);
+        }
+      }
+      for (const j of e.joints)
+        for (const side of [-1, 1])
+          out.curvePieces.push({
+            x: j.x - j.tz * side * POLE_SPACING,
+            z: j.z + j.tx * side * POLE_SPACING,
+            yaw: Math.atan2(j.tx, j.tz),
+          });
     }
   }
 
