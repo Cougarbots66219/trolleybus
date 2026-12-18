@@ -538,7 +538,7 @@ function stepService(g: Game, dt: number) {
   }
 
   const started = sv.state !== "idle";
-  if (g.inZone && b.doorsOpen && b.doors > 0.95) {
+  if (g.inZone && b.doorsOpen && b.doors > 0.95 && (!st.transitBay || Math.abs(b.v) <= 0.2)) {
     if (sv.state === "idle") {
       const last = g.activeStop === g.tripEnd;
       // people get off only where the bus ends its trip or where somebody rang the bell
@@ -581,7 +581,7 @@ function stepService(g: Game, dt: number) {
   }
   if (started && !b.doorsOpen && b.doors < 0.02) {
     if (sv.state === "done") completeStop(g, false);
-    else if (!g.inZone) completeStop(g, sv.toBoard > 0);
+    else if (!g.inZone && !st.transitBay) completeStop(g, sv.toBoard > 0);
   }
 }
 

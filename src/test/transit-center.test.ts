@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createGame, startShift, stepGame, stopNeeded } from "@/game/sim/game";
+import { createGame, startShift, stepGame, stopNeeded, mayPassStop } from "@/game/sim/game";
 import { placeOnWire } from "@/game/sim/bus";
 import { findPath, pointAt } from "@/game/sim/network";
 import { roadMarkings } from "@/game/sim/roadmarkings";
@@ -146,6 +146,55 @@ describe("transit center halls", () => {
 });
 
 describe("transit center calls", () => {
+  it("requires a stopped, completed door service at every transit center, even when empty", () => {
+    for (const index of [0, 1, 2, 3]) {
+      const g = createGame(index, index === 3 ? 0 : 1);
+      g.traffic.cars = [];
+      g.streetLife.walkers = [];
+      startShift(g);
+      g.activeStop = g.stops.findIndex((s) => !!s.transitBay);
+      const st = g.stops[g.activeStop];
+      if (!st) throw new Error("Missing transit center bay");
+      const active = g.activeStop;
+      st.waiting = 0;
+      g.passengers = 0;
+      g.request.will = false;
+      const input = { throttle: 0, brake: 0, steer: 0, handbrake: true };
+      const tick = (seconds: number) => {
+        for (let t = 0; t < seconds; t += 1 / 60) stepGame(g, input, 1 / 60);
+      };
+      placeOnWire(g.bus, g.net, st.edge, st.s + 10);
+      tick(0.1);
+      expect(mayPassStop(g)).toBe(false);
+      expect(g.activeStop).toBe(active);
+      placeOnWire(g.bus, g.net, st.edge, st.s - 12);
+      g.bus.v = 2;
+      g.bus.doorsOpen = true;
+      g.bus.doors = 1;
+      tick(1 / 60);
+      expect(g.inZone).toBe(true);
+      expect(g.service.state).toBe("idle");
+      placeOnWire(g.bus, g.net, st.edge, st.s + 10);
+      // Starting service then leaving early must not count as a TC call.
+      g.service = { state: "alighting", timer: 0, toAlight: 0, toBoard: 0 };
+      g.bus.doorsOpen = false;
+      g.bus.doors = 0;
+      tick(0.1);
+      expect(g.activeStop).toBe(active);
+      expect(g.served).toBe(0);
+      // Return to the bay and finish service, even with nobody aboard or waiting.
+      placeOnWire(g.bus, g.net, st.edge, st.s - 12);
+      g.bus.doorsOpen = true;
+      tick(3);
+      expect(g.inZone).toBe(true);
+      expect(g.service.state).toBe("done");
+      expect(g.activeStop).toBe(active);
+      g.bus.doorsOpen = false;
+      tick(2);
+      expect(g.served).toBe(1);
+      expect(g.activeStop).not.toBe(active);
+    }
+  });
   it("has line 22 serve Market outbound and return, with connected guidance and boarding", () => {
     for (const trip of [0, 1] as const) {
       const g = createGame(2, trip);
