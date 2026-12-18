@@ -42,3 +42,4 @@
 - [x] Fix floating road markings and prevent hidden original city paint from reappearing
 - [x] Correct car approach and exit lanes through turns in every direction
 - [x] Give cyclists visible bike lanes and pedestrian-controlled crossing movement
+- [x] Fix broken routes on lines 22 and 1: no long detours to reach Market Transit Center

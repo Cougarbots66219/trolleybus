@@ -46,7 +46,11 @@ describe("off-street terminal", () => {
     g.activeStop = g.stops.indexOf(stop);
     const bay = g.terminals[1]?.bays.find((b) => b.line === "1");
     if (!bay) throw new Error("Missing line 1 loop");
-    for (const id of bay.path) {
+    const call = g.activeStop;
+    const served = bay.path.indexOf(stop.edge);
+    for (const [k, id] of bay.path.entries()) {
+      // once the bay is behind the bus, the way out is the way to the next stop
+      g.activeStop = k > served ? call + 1 : call;
       placeOnWire(g.bus, g.net, id, 1);
       stepGame(g, { throttle: 0, brake: 0, steer: 0, handbrake: true }, 0.3);
       expect(g.nav.path).not.toBeNull();
@@ -194,6 +198,45 @@ describe("transit center calls", () => {
       expect(g.served).toBe(1);
       expect(g.activeStop).not.toBe(active);
     }
+  });
+  it("keeps every line on its own corridor: no long detour between two stops, a center included", () => {
+    const g = createGame();
+    for (const line of g.lines) {
+      const from: number[] = [0];
+      for (const id of line.path) from.push((from[from.length - 1] ?? 0) + (g.net.edges[id]?.len ?? 0));
+      let last: number | undefined;
+      for (const st of line.stops) {
+        const at = (from[line.stopIndex.get(st.id) ?? -1] ?? NaN) + st.s;
+        if (last !== undefined) {
+          expect(at - last).toBeGreaterThan(0);
+          expect(at - last).toBeLessThan(700);
+        }
+        last = at;
+      }
+    }
+  });
+  it("turns line 22 into and out of Market outbound through the doorways, clear of the walls", () => {
+    const g = createGame(2, 0);
+    const line = g.lines[2];
+    const st = g.stops.find((s) => s.trip === 0 && s.transitCenter === "Market Transit Center");
+    const goal = line?.stopIndex.get(st?.id ?? -1);
+    if (!line || !st || goal === undefined) throw new Error("Missing line 22 outbound bay");
+    const p = { x: 0, z: 0, tx: 0, tz: 0 };
+    const kinds: string[] = [];
+    for (let i = goal - 6; i <= goal + 3; i++) {
+      const e = g.net.edges[line.path[i] ?? -1];
+      if (!e) throw new Error("Missing hall wire");
+      if (e.kind !== "lane" && e.kind !== "straight") kinds.push(e.kind);
+      for (let s = 0; s <= e.len; s += 0.5) {
+        pointAt(e, s, p);
+        for (const w of TERMINAL_WALLS)
+          expect(
+            p.x > w.minX - 1.6 && p.x < w.maxX + 1.6 && p.z > w.minZ - 1.6 && p.z < w.maxZ + 1.6,
+          ).toBe(false);
+      }
+    }
+    // left in across the street, two lefts round the back of the hall, left out onto the same lane
+    expect(kinds).toEqual(["left", "left", "left", "left"]);
   });
   it("has line 22 serve Market outbound and return, with connected guidance and boarding", () => {
     for (const trip of [0, 1] as const) {

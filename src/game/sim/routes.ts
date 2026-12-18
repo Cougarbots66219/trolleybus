@@ -119,9 +119,10 @@ function uptown(id: string, col: number, jogs: { row: number; to: number }[]): L
 }
 
 export const LINE_SHAPES: LineShape[] = [
+  // stays on its base street past Park Av, where its transit center stands, before the first jog
   crosstown("1", 2, [
-    { col: 2, to: 1 },
-    { col: 4, to: 0 },
+    { col: 4, to: 1 },
+    { col: 5, to: 0 },
     { col: 6, to: -1 },
     { col: 9, to: 0 },
   ]),
