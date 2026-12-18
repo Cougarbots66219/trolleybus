@@ -104,12 +104,16 @@ export function trainingCue(g: Game, units: Units = "metric"): Cue | null {
       "Keep the bus still while they get on and off.",
     );
   if (g.inZone) {
+    if (mayPassStop(g))
+      return cue("pass", "straight", "No need to stop", "Nobody needs this street stop. Continue under the wires.");
     return stopped
-      ? cue("open", "stop", "Open the doors", "You are at the stop. Press F.", true)
-      : cue("halt", "stop", "Stop here", "You are at the stop. Brake to a halt.", true);
+      ? cue("open", "stop", "Open the doors", `${stop?.transitBay ? "This transit center call is mandatory. " : ""}Press F, wait for service to finish, then press F to close them.`, true)
+      : cue("halt", "stop", "Stop here", "Hold S or Down arrow to brake to a complete halt at the marker.", true);
   }
   if (b.gear === 0 && stopped)
     return cue("gear", "straight", "Shift to drive", "The bus is in neutral. Press X for D.");
+  if (b.gear === -1 && stopped)
+    return cue("gear-drive", "straight", "Select forward drive", "You are in reverse. Press X twice to select D before moving forward.");
   if (nav.offWire)
     return cue(
       "offwire",
@@ -119,7 +123,7 @@ export function trainingCue(g: Game, units: Units = "metric"): Cue | null {
     );
 
   const light = g.light;
-  if (light && light.dist < HAZARD_NEAR && b.v > 0.5) {
+  if (light && light.dist < HAZARD_NEAR) {
     if (light.control === "stop" && !g.stoppedAtSign)
       return cue(
         "stopsign",
@@ -138,6 +142,15 @@ export function trainingCue(g: Game, units: Units = "metric"): Cue | null {
       );
     }
   }
+
+  if (stop?.transitBay && nav.path && nav.path.dist < 130)
+    return cue(
+      "transit-center",
+      "stop",
+      "Mandatory transit center stop",
+      `${stop.transitCenter} · Bay ${stop.transitBay}. Stop at the marker, open the doors (F), finish service and close them (F). You must call even when nobody is waiting.`,
+      true,
+    );
 
   const kind = nav.nextKind;
   if (kind === "left" || kind === "right") {
@@ -221,6 +234,15 @@ export function trainingCue(g: Game, units: Units = "metric"): Cue | null {
       "Keep the signals off and stay under the wires through the crossing.",
       false,
       "Straight on at this crossing.",
+    );
+  if (stopped && g.served === 0)
+    return cue(
+      "start-driving",
+      "straight",
+      "Ready to drive",
+      "D is selected. Hold W or Up arrow to move; A/D or Left/Right steer. Release Space to release the handbrake. S or Down arrow brakes. Follow the blue route and stay under the wires.",
+      false,
+      "Ready to drive. Hold W to move, A and D to steer, and S to brake. Stay under the wires.",
     );
   if (!kind && nav.path && stop) {
     if (mayPassStop(g))

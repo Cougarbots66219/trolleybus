@@ -207,6 +207,8 @@ describe("training mode", () => {
     const at = (back: number) => {
       placeOnWire(g.bus, g.net, lane.id, lane.len - back);
       for (let t = 0; t < 0.5; t += DT) stepGame(g, { ...idle, handbrake: true }, DT);
+      // Isolate turn coaching; red-light coaching has its own beginner test.
+      g.light = null;
       return trainingCue(g);
     };
     // the distance is measured from the poles, which trail the front of the bus

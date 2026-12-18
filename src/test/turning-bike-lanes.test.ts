@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createGame } from "@/game/sim/game";
 import { pointAt } from "@/game/sim/network";
 import { stepTraffic, trafficPosition, recycleTraffic } from "@/game/sim/traffic";
-import { bikeLaneOffset } from "@/game/sim/bikelanes";
+import { BIKE_KERB_GAP, BIKE_LANE_HALF_WIDTH, bikeLaneOffset } from "@/game/sim/bikelanes";
 import { GREEN, RED, pedestrianState, pedestrianMayStart, movementState, signalOffset,
   createTransitPriority, requestTransitPriority, stepTransitPriority } from "@/game/sim/signals";
 
@@ -40,18 +40,28 @@ describe("correct turning lanes", () => {
   it("keeps car bodies outside cycle lanes while preparing right turns", () => {
     const g = createGame(), t = g.traffic;
     for (const e of t.net.edges.filter((e) => e.id < (t.wireEdgeOffset ?? t.bikeEdgeOffset) && e.kind === "lane"))
-      expect((t.rightClearance[e.id] ?? 0) + 1.2 + 0.75).toBeLessThanOrEqual(e.curb - 2.5 + 0.001);
+      expect((t.rightClearance[e.id] ?? 0) + 1.2 + 2 * BIKE_LANE_HALF_WIDTH).toBeLessThanOrEqual(e.curb - BIKE_KERB_GAP + 0.001);
   });
 });
 
 describe("cyclists in dedicated lanes", () => {
+  it("places every painted bike lane at the far-right kerb in all four directions", () => {
+    const t = createGame().traffic;
+    const headings = new Set<number>();
+    for (const e of t.net.edges) {
+      if (e.id < t.bikeEdgeOffset || e.kind !== "lane") continue;
+      headings.add(e.heading);
+      expect(e.curb - BIKE_LANE_HALF_WIDTH).toBeCloseTo(BIKE_KERB_GAP, 6);
+    }
+    expect([...headings].sort()).toEqual([0, 1, 2, 3]);
+  });
   it("spawns and recycles cyclists only onto kerb-side bike lanes", () => {
     const g = createGame(), t = g.traffic;
     for (const bike of t.cars.filter((c) => c.kind === "bike")) {
       const e = t.net.edges[bike.edge];
       if (!e) throw new Error("Missing bicycle edge");
       expect(e.id).toBeGreaterThanOrEqual(t.bikeEdgeOffset);
-      expect(e.curb).toBeGreaterThanOrEqual(2.49);
+      expect(e.curb).toBeCloseTo(BIKE_LANE_HALF_WIDTH + BIKE_KERB_GAP, 6);
       const p = pointAt(e, bike.s, { x: 0, z: 0, tx: 0, tz: 0 });
       expect(Math.hypot(p.x - bike.x, p.z - bike.z)).toBeLessThan(0.001);
     }
@@ -63,7 +73,7 @@ describe("cyclists in dedicated lanes", () => {
     expect(bike.x).toBeLessThan(100000);
     expect(bike.edge).toBeGreaterThanOrEqual(t.bikeEdgeOffset);
     expect(bike.lat).toBe(0);
-    expect(bikeLaneOffset(24)).toBe(9.5);
+    expect(bikeLaneOffset(24)).toBe(11);
   });
 
   it("rides on WALK despite red vehicle lights, waits on DON'T WALK and clears a committed crossing", () => {

@@ -5,7 +5,7 @@ import { ORIGIN_AHEAD, POLE_BASE_AHEAD, POLE_BASE_HEIGHT, POLE_LENGTH, POLE_SPAC
 import { BUS_LANE_HALF_WIDTH, isBusLane } from "./buslanes";
 import { type Network, type Sample, buildNetwork, pointAt } from "./network";
 import { GRID_AVENUES, GRID_STREETS } from "./routes";
-import { bikeLaneOffset } from "./bikelanes";
+import { BIKE_KERB_GAP, BIKE_LANE_HALF_WIDTH, bikeLaneOffset } from "./bikelanes";
 import {
   type Control,
   RED,
@@ -135,7 +135,7 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0,
     if (e.kind !== "lane" || !a || !b) return RIGHT_LANE_SHIFT;
     const alongX = e.heading % 2 === 1;
     // The outer cycle lane is reserved too: a car body must not swing into it on approach/exit.
-    let limit = Math.min(RIGHT_LANE_SHIFT, Math.max(0, e.curb - 2.5 - 0.75 - 1.2));
+    let limit = Math.min(RIGHT_LANE_SHIFT, Math.max(0, e.curb - BIKE_KERB_GAP - 2 * BIKE_LANE_HALF_WIDTH - 1.2));
     for (const p of painted) {
       const pa = p.pts[0], pb = p.pts[p.pts.length - 1];
       if (p.heading !== e.heading || !pa || !pb) continue;

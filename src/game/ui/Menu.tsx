@@ -82,14 +82,14 @@ export function Menu() {
 
   if (phase === "driving" && !ui.paused) return null;
 
-  const begin = () => {
+  const begin = (training = ui.training) => {
     startAudio();
     setMuted(!ui.sound);
     // after a trip the bus stays at the terminal and drives the line the other way
     if (g.phase === "summary") turnBack(g);
     startShift(g);
     setPhase("driving");
-    setUi({ paused: false });
+    setUi({ paused: false, training });
   };
 
   const line = g.lines[g.line];
@@ -182,7 +182,8 @@ export function Menu() {
                 If they do, stop under the wires and restring. Off the wires the bus crawls on its
                 battery. Wait for green at the <span className="text-foreground">stoplights</span>;
                 at a two-way stop the bus route goes straight through. New here? Turn on{" "}
-                <span className="text-foreground">training mode</span>.
+                <span className="text-foreground">training mode</span> or choose Beginner training
+                below for step-by-step help with starting, braking, signals and stop service.
               </p>
               <p>
                 <span className="text-foreground">Chambers Transit Center</span>: enter the
@@ -245,9 +246,19 @@ export function Menu() {
             />
           </div>
           {ui.ready ? (
+            <div className="flex flex-wrap gap-2">
+            {phase === "menu" && (
+              <button
+                type="button"
+                onClick={() => begin(true)}
+                className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
+              >
+                Beginner training
+              </button>
+            )}
             <button
               type="button"
-              onClick={ui.paused && phase === "driving" ? () => setUi({ paused: false }) : begin}
+              onClick={ui.paused && phase === "driving" ? () => setUi({ paused: false }) : () => begin()}
               className="rounded-md bg-primary px-8 py-3 font-display text-2xl font-semibold uppercase tracking-wider text-primary-foreground shadow-lg transition-transform hover:scale-[1.03] active:scale-95"
             >
               {ui.paused && phase === "driving"
@@ -256,6 +267,7 @@ export function Menu() {
                   ? `Drive back to ${line?.def.termini[g.trip === 0 ? 0 : 1] ?? ""}`
                   : "Start shift"}
             </button>
+            </div>
           ) : (
             <div className="w-56" role="status">
               <div className="mb-1 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">

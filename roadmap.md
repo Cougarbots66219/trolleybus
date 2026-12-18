@@ -43,3 +43,7 @@
 - [x] Correct car approach and exit lanes through turns in every direction
 - [x] Give cyclists visible bike lanes and pedestrian-controlled crossing movement
 - [x] Fix broken routes on lines 22 and 1: no long detours to reach Market Transit Center
+
+- [x] Move bicycle lanes and cyclists to the far-right road edge, preserving car clearance and pedestrian signals
+- [x] Improve beginner training with startup, stop service and mandatory transit center guidance
+- [x] Verify lane placement and beginner training in tests and the running game
