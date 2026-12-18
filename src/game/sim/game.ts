@@ -208,7 +208,7 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
     lane?.id ?? 0,
     Math.max(2, Math.min((lane?.len ?? 30) - 20, (from?.s ?? 0) + 2)),
   );
-  const traffic = createTraffic(trafficNet, 102, 16, 6);
+  const traffic = createTraffic(trafficNet, 102, 16, 6, net);
   for (let i = 0; i < 4; i++) recycleTraffic(traffic, bus.x, bus.z);
   const range = tripRange(line, trip);
   const g: Game = {

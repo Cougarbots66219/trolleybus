@@ -16,6 +16,9 @@ export interface Walker {
   crossing: boolean;
   offset: number;
   alongAvenue: boolean;
+  speed: number;
+  pause: number;
+  distance: number;
 }
 export interface StreetLife {
   walkers: Walker[];
@@ -36,6 +39,9 @@ function route(a: Pt, b: Pt, crossing: boolean, offset = 0, alongAvenue = false,
     crossing,
     offset,
     alongAvenue,
+    speed: 0,
+    pause: 0,
+    distance: 0,
   };
 }
 
@@ -93,13 +99,27 @@ export function stepStreetLife(life: StreetLife, dt: number, clock: number) {
     const waiting = p.s <= 0 || p.s >= p.len;
     // Finish crossing once committed, even if the signal changes midway.
     const speed = 1.1 + (i % 4) * 0.1;
-    p.moving = !p.crossing || !waiting || pedestrianMayStart(clock, p.offset, p.len / speed);
-    if (p.moving) p.s = Math.max(0, Math.min(p.len, p.s + p.direction * speed * dt));
-    if (p.s >= p.len) p.direction = -1;
-    if (p.s <= 0) p.direction = 1;
+    p.pause = Math.max(0, p.pause - dt);
+    const allowed = p.pause === 0 && (!p.crossing || !waiting || pedestrianMayStart(clock, p.offset, p.len / speed + 1));
+    // Slow down at the end of a sidewalk, rather than instantly reversing at full speed.
+    const remaining = p.direction === 1 ? p.len - p.s : p.s;
+    const target = allowed ? Math.min(speed, Math.sqrt(2 * 1.5 * remaining)) : 0;
+    p.speed += Math.max(-2 * dt, Math.min(1.5 * dt, target - p.speed));
+    const before = p.s;
+    if (allowed) p.s = Math.max(0, Math.min(p.len, p.s + p.direction * p.speed * dt));
+    p.distance += Math.abs(p.s - before);
+    p.moving = Math.abs(p.s - before) > 0.00001;
+    if (allowed && (p.direction === 1 ? p.s >= p.len - 0.015 : p.s <= 0.015)) {
+      p.s = p.direction === 1 ? p.len : 0;
+      p.direction = p.direction === 1 ? -1 : 1;
+      p.pause = 2 + (i % 4) * 0.7;
+      p.speed = 0;
+      p.moving = false;
+    }
     const t = p.s / p.len;
     p.x = p.a.x + (p.b.x - p.a.x) * t;
     p.z = p.a.z + (p.b.z - p.a.z) * t;
-    p.heading = Math.atan2((p.b.x - p.a.x) * p.direction, (p.b.z - p.a.z) * p.direction);
+    const heading = Math.atan2((p.b.x - p.a.x) * p.direction, (p.b.z - p.a.z) * p.direction);
+    p.heading += Math.atan2(Math.sin(heading - p.heading), Math.cos(heading - p.heading)) * (1 - Math.exp(-4 * dt));
   }
 }

@@ -136,7 +136,7 @@ export function StreetLife() {
       built.rider.setMatrixAt(i, transform.matrix);
       for (const [j, end] of [-1, 1].entries()) {
         matrix.makeTranslation(0, 0.36, end * 0.65);
-        rotation.makeRotationX(b.s / 0.33);
+        rotation.makeRotationX(b.distance / 0.33);
         matrix.multiply(rotation);
         matrix.premultiply(transform.matrix);
         built.wheel.setMatrixAt(i * 2 + j, matrix);
@@ -152,7 +152,7 @@ export function StreetLife() {
       built.torso.setMatrixAt(i, transform.matrix);
       for (const [j, side] of [-1, 1].entries()) {
         matrix.makeTranslation(side * 0.1, 0.77, 0);
-        rotation.makeRotationX(p.moving ? Math.sin(g.clock * 6 + i) * 0.42 * side : 0);
+        rotation.makeRotationX(p.moving ? Math.sin(p.distance * 5 + i) * 0.42 * side : 0);
         matrix.multiply(rotation);
         matrix.premultiply(transform.matrix);
         built.legs.setMatrixAt(i * 2 + j, matrix);

@@ -1,6 +1,7 @@
 // Background traffic: cars follow the inner lanes, queue behind each other and the bus,
 // and take turns at junctions. Pure TypeScript.
 import { buildLines } from "./lines";
+import { BUS_LANE_HALF_WIDTH, isBusLane } from "./buslanes";
 import { type Network, type Sample, pointAt } from "./network";
 import {
   type Control,
@@ -33,6 +34,8 @@ export interface Car {
   signal: -1 | 0 | 1;
   /** metres the car has moved over to the right of its lane line, to turn right from the kerb-side lane */
   lat: number;
+  /** Continuous travelled distance, for wheel animation across edge changes. */
+  distance: number;
 }
 
 export interface Traffic {
@@ -43,6 +46,8 @@ export interface Traffic {
   offsets: number[];
   /** stoplight or two-way stop, for each crossing */
   controls: Control[];
+  /** Maximum rightward drift before a car's body would enter red bus-only paint. */
+  rightClearance: number[];
 }
 
 const CRUISE = 10;
@@ -55,8 +60,25 @@ export const RIGHT_LANE_SHIFT = 3;
 const RIGHT_LANE_AHEAD = 45;
 const tmp: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 
-export function createTraffic(net: Network, count: number, bikes = 0, buses = 0): Traffic {
+export function createTraffic(net: Network, count: number, bikes = 0, buses = 0, wired?: Network): Traffic {
   const lines = buses > 0 ? buildLines(net).lines : [];
+  const painted = wired?.edges.filter(isBusLane) ?? [];
+  const rightClearance = net.edges.map((e) => {
+    const a = e.pts[0], b = e.pts[e.pts.length - 1];
+    if (e.kind !== "lane" || !a || !b) return RIGHT_LANE_SHIFT;
+    const alongX = e.heading % 2 === 1;
+    let limit = RIGHT_LANE_SHIFT;
+    for (const p of painted) {
+      const pa = p.pts[0], pb = p.pts[p.pts.length - 1];
+      if (p.heading !== e.heading || !pa || !pb) continue;
+      const start = alongX ? a.x : a.z, end = alongX ? b.x : b.z;
+      const pstart = alongX ? pa.x : pa.z, pend = alongX ? pb.x : pb.z;
+      if (Math.max(start, end) <= Math.min(pstart, pend) || Math.min(start, end) >= Math.max(pstart, pend)) continue;
+      const gap = Math.abs(alongX ? pa.z - a.z : pa.x - a.x);
+      if (gap < 8) limit = Math.min(limit, Math.max(0, gap - BUS_LANE_HALF_WIDTH - 1.2));
+    }
+    return limit;
+  });
   const lanes = net.edges.filter((e) => e.kind === "lane" && e.len > 30);
   const cars: Car[] = [];
   for (let i = 0; i < count && lanes.length > 0; i++) {
@@ -80,6 +102,7 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0)
       waited: false,
       signal: 0,
       lat: 0,
+      distance: 0,
     });
   }
   for (const [i, c] of cars.filter((c) => c.kind === "bus").entries()) {
@@ -101,6 +124,7 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0)
     locks: net.junctions.map(() => ({ h: -1, n: 0 })),
     offsets: net.junctions.map((j) => signalOffset(j.x, j.z)),
     controls: net.junctions.map((j) => controlAt(j.x, j.z)),
+    rightClearance,
   };
 }
 
@@ -240,6 +264,7 @@ export function stepTraffic(
     c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v));
     if (c.v < 0) c.v = 0;
     c.s += c.v * dt;
+    c.distance += c.v * dt;
     if (c.s >= e.len) {
       if (!nextEdge || !mayEnter || light === RED || held || walk) {
         c.s = e.len - 0.01;
@@ -282,12 +307,16 @@ export function stepTraffic(
         c.kind !== "bus" &&
         (cur.kind !== "lane" || cur.len - c.s < RIGHT_LANE_AHEAD);
       const drift = 0.25 * c.v * dt;
-      c.lat += Math.max(-drift, Math.min(drift, (kerbLane ? RIGHT_LANE_SHIFT : 0) - c.lat));
+      const clearance = c.kind === "bus" ? RIGHT_LANE_SHIFT : (t.rightClearance[cur.id] ?? RIGHT_LANE_SHIFT);
+      c.lat += Math.max(-drift, Math.min(drift, (kerbLane ? clearance : 0) - c.lat));
+      // Clamp on entering a painted road too: a turn may finish with a larger lateral offset.
+      c.lat = Math.min(c.lat, clearance);
       pointAt(cur, c.s, tmp);
       // the driver's right is (-tz, tx)
       c.x = tmp.x - tmp.tz * c.lat;
       c.z = tmp.z + tmp.tx * c.lat;
-      c.heading = Math.atan2(tmp.tx, tmp.tz);
+      const heading = Math.atan2(tmp.tx, tmp.tz);
+      c.heading += Math.atan2(Math.sin(heading - c.heading), Math.cos(heading - c.heading)) * (1 - Math.exp(-8 * dt));
     }
   }
 }

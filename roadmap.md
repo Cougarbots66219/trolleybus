@@ -25,3 +25,8 @@
 - [x] Turn-blockage investigation withdrawn by the user
 - [x] Give other buses fixed routes and distinct liveries
 - [x] Correct road arrows to follow lane direction
+
+- [x] Relocate protected left-turn heads above the inner approach lane and check visibility
+- [x] Keep cars out of painted bus lanes, including right-turn lane changes and recycling
+- [x] Smooth car and bike turning, continuous wheel animation, and pedestrian acceleration and turnaround pauses
+- [ ] Clarify any remaining movement complaints, including whether the player’s bus controls need changes (waiting for the movement question)

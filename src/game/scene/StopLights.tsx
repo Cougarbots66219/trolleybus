@@ -31,6 +31,10 @@ const LAMP_STEP = 0.62;
 /** The post stands this far behind the kerb and past the corner, and the lamps sit above the street sign blades. */
 const POST_BACK = 2;
 const POST_ALONG = 2.4;
+// Suspend the protected-turn head above the inner lane, rather than beside the kerb head.
+const LEFT_HEAD_Y = 5.3;
+const LEFT_ARM_Y = 6.5;
+const INNER_LANE_OFFSET = 1.8;
 
 const SIGN_Y = 2.7;
 const SIGN_HALF = 0.46;
@@ -113,7 +117,7 @@ class LightBuilder {
   }
 
   /** One signal: a post on the far right corner of the crossing, facing traffic that drives in direction `h`. */
-  head(x: number, z: number, h: number, offset: number, protectedLeft: boolean) {
+  head(x: number, z: number, h: number, offset: number, protectedLeft: boolean, side: number) {
     const d = DIRS[h] ?? { x: 0, z: 1 };
     const alongX = d.x !== 0;
     this.box(x, POLE_H / 2, z, 0.07, POLE_H / 2, 0.07, 0.42);
@@ -134,19 +138,30 @@ class LightBuilder {
     // across the face of the housing
     const rx = -d.z;
     const rz = d.x;
-    if (protectedLeft)
+    const leftShift = -(side - INNER_LANE_OFFSET);
+    if (protectedLeft) {
+      // One cantilever from the existing sidewalk post; no new obstacle in the roadway.
+      this.box(x, (POLE_H + LEFT_ARM_Y) / 2, z, 0.07, (LEFT_ARM_Y - POLE_H) / 2, 0.07, 0.42);
       this.box(
-        hx + rx * 0.85,
-        HEAD_Y,
-        hz + rz * 0.85,
+        x + rx * leftShift / 2, LEFT_ARM_Y, z + rz * leftShift / 2,
+        alongX ? 0.07 : Math.abs(leftShift) / 2, 0.07,
+        alongX ? Math.abs(leftShift) / 2 : 0.07, 0.42,
+      );
+      this.box(hx + rx * leftShift, (LEFT_ARM_Y + LEFT_HEAD_Y) / 2, hz + rz * leftShift,
+        0.05, (LEFT_ARM_Y - LEFT_HEAD_Y) / 2, 0.05, 0.42);
+      this.box(
+        hx + rx * leftShift,
+        LEFT_HEAD_Y,
+        hz + rz * leftShift,
         alongX ? HEAD_HALF_D : HEAD_HALF_W,
         HEAD_HALF_H,
         alongX ? HEAD_HALF_W : HEAD_HALF_D,
         0.05,
       );
+    }
     for (let lamp = 0; lamp < (protectedLeft ? 6 : 3); lamp++) {
       const arrow = lamp >= 3;
-      const y = HEAD_Y + (1 - (lamp % 3)) * LAMP_STEP;
+      const y = (arrow ? LEFT_HEAD_Y : HEAD_Y) + (1 - (lamp % 3)) * LAMP_STEP;
       const base = this.lampPos.length / 3;
       for (const [su, sv] of [
         [-1, -1],
@@ -155,9 +170,9 @@ class LightBuilder {
         [-1, 1],
       ] as const) {
         this.lampPos.push(
-          fx + rx * (su * LAMP_HALF + (arrow ? 0.85 : 0)),
+          fx + rx * (su * LAMP_HALF + (arrow ? leftShift : 0)),
           y + sv * LAMP_HALF,
-          fz + rz * (su * LAMP_HALF + (arrow ? 0.85 : 0)),
+          fz + rz * (su * LAMP_HALF + (arrow ? leftShift : 0)),
         );
         this.lampUv.push((su + 1) / 2, (sv + 1) / 2);
         // which lamp (0 red, 1 yellow, 2 green), which way it controls (0 avenue, 1 street), when its cycle starts
@@ -332,6 +347,7 @@ export function StopLights() {
             h,
             offset,
             protectedAt(a.c, s.c),
+            side,
           );
         }
       }
