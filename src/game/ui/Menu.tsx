@@ -20,10 +20,22 @@ const KEYS: [string, string][] = [
   ["Space · H · T", "Handbrake · horn · tow to the wires"],
 ];
 
-function Choice<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: readonly T[]; onPick: (v: T) => void }) {
+function Choice<T extends string>({
+  label,
+  value,
+  options,
+  onPick,
+}: {
+  label: string;
+  value: T;
+  options: readonly T[];
+  onPick: (v: T) => void;
+}) {
   return (
     <div>
-      <div className="mb-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">{label}</div>
+      <div className="mb-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        {label}
+      </div>
       <div className="flex gap-1.5" role="group" aria-label={label}>
         {options.map((o) => (
           <button
@@ -97,12 +109,18 @@ export function Menu() {
       <div className="my-auto w-full max-w-3xl rounded-xl border border-border bg-card p-6 shadow-2xl sm:p-8">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
           <div>
-            <div className="text-[0.7rem] font-semibold uppercase tracking-[0.3em] text-line">NYC Transit · Line {line?.def.id} {line?.def.name}</div>
-            <h1 className="font-display text-5xl font-bold uppercase leading-none tracking-wide text-primary sm:text-6xl">Trolleybus Simulator</h1>
+            <div className="text-[0.7rem] font-semibold uppercase tracking-[0.3em] text-line">
+              NYC Transit · Line {line?.def.id} {line?.def.name}
+            </div>
+            <h1 className="font-display text-5xl font-bold uppercase leading-none tracking-wide text-primary sm:text-6xl">
+              Trolleybus Simulator
+            </h1>
           </div>
           {best !== null && (
             <div className="text-right">
-              <div className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Best shift</div>
+              <div className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                Best shift
+              </div>
               <div className="font-mono text-xl font-semibold text-success">${best.toFixed(2)}</div>
             </div>
           )}
@@ -110,10 +128,15 @@ export function Menu() {
 
         {phase === "summary" ? (
           <div className="py-6">
-            <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">Arrived at {destination(g)}</h2>
+            <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">
+              Arrived at {destination(g)}
+            </h2>
             <div className="mt-2 flex gap-1" aria-label={`${stars} out of 5 stars`}>
               {[1, 2, 3, 4, 5].map((i) => (
-                <Star key={i} className={`h-7 w-7 ${i <= stars ? "fill-primary text-primary" : i - 0.5 <= stars ? "fill-primary/50 text-primary" : "text-muted-foreground/40"}`} />
+                <Star
+                  key={i}
+                  className={`h-7 w-7 ${i <= stars ? "fill-primary text-primary" : i - 0.5 <= stars ? "fill-primary/50 text-primary" : "text-muted-foreground/40"}`}
+                />
               ))}
             </div>
             <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
@@ -130,7 +153,9 @@ export function Menu() {
                 ] as const
               ).map(([k, v]) => (
                 <div key={k}>
-                  <dt className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">{k}</dt>
+                  <dt className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                    {k}
+                  </dt>
                   <dd className="font-mono text-2xl font-semibold">{v}</dd>
                 </div>
               ))}
@@ -140,12 +165,31 @@ export function Menu() {
           <div className="grid gap-6 py-6 sm:grid-cols-2">
             <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
               <p>
-                Drive a 40-foot electric trolleybus through the city. Your power comes down two <span className="text-foreground">collector poles</span> from the overhead wires, so stay under them.
+                Drive a 40-foot electric trolleybus through the city. Your power comes down two{" "}
+                <span className="text-foreground">collector poles</span> from the overhead wires, so
+                stay under them.
               </p>
               <p>
-                Drive your line from <span className="text-foreground">{from}</span> to <span className="text-foreground">{destination(g)}</span>, calling at the stops on the way, then drive it back. When nobody is waiting and no passenger has rung the <span className="text-foreground">stop request</span> bell, you may drive straight past a stop. Signal before a junction to throw the <span className="text-foreground">wire switch</span> your way, and take curves and switches slowly, or the poles will jump the wire.
+                Drive your line from <span className="text-foreground">{from}</span> to{" "}
+                <span className="text-foreground">{destination(g)}</span>, calling at the stops on
+                the way, then drive it back. When nobody is waiting and no passenger has rung the{" "}
+                <span className="text-foreground">stop request</span> bell, you may drive straight
+                past a stop. Signal before a junction to throw the{" "}
+                <span className="text-foreground">wire switch</span> your way, and take curves and
+                switches slowly, or the poles will jump the wire.
               </p>
-              <p>If they do, stop under the wires and restring. Off the wires the bus crawls on its battery. Wait for green at the <span className="text-foreground">stoplights</span>; at a two-way stop the bus route goes straight through. New here? Turn on <span className="text-foreground">training mode</span>.</p>
+              <p>
+                If they do, stop under the wires and restring. Off the wires the bus crawls on its
+                battery. Wait for green at the <span className="text-foreground">stoplights</span>;
+                at a two-way stop the bus route goes straight through. New here? Turn on{" "}
+                <span className="text-foreground">training mode</span>.
+              </p>
+              <p>
+                <span className="text-foreground">Chambers Transit Center</span>: enter the
+                off-street plaza at {g.terminal.streetName}. Line 14 uses Bay A; line 30 uses Bay B.
+                Follow the wired loop back out. Ordinary street stops use the original sidewalk;
+                only selected stops have bulge-outs.
+              </p>
             </div>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
               {KEYS.map(([k, v]) => (
@@ -160,11 +204,44 @@ export function Menu() {
 
         <div className="flex flex-wrap items-end justify-between gap-4 border-t border-border pt-5">
           <div className="flex flex-wrap gap-5">
-            {!(ui.paused && phase === "driving") && <Choice label="Line" value={lineNames[g.line] ?? ""} options={lineNames} onPick={pickLine} />}
-            <Choice label="Time of day" value={ui.time} options={TIMES} onPick={(time) => setUi({ time })} />
-            <Choice label="Weather" value={ui.weather} options={WEATHERS} onPick={(weather) => setUi({ weather })} />
-            <Choice label="Graphics" value={ui.quality} options={QUALITIES} onPick={(quality) => setUi({ quality })} />
-            <Choice label="Training mode" value={ui.training ? "on" : "off"} options={ON_OFF} onPick={(v) => setUi({ training: v === "on" })} />
+            {!(ui.paused && phase === "driving") && (
+              <Choice
+                label="Line"
+                value={lineNames[g.line] ?? ""}
+                options={lineNames}
+                onPick={pickLine}
+              />
+            )}
+            <Choice
+              label="Time of day"
+              value={ui.time}
+              options={TIMES}
+              onPick={(time) => setUi({ time })}
+            />
+            <Choice
+              label="Weather"
+              value={ui.weather}
+              options={WEATHERS}
+              onPick={(weather) => setUi({ weather })}
+            />
+            <Choice
+              label="Graphics"
+              value={ui.quality}
+              options={QUALITIES}
+              onPick={(quality) => setUi({ quality })}
+            />
+            <Choice
+              label="Training mode"
+              value={ui.training ? "on" : "off"}
+              options={ON_OFF}
+              onPick={(v) => setUi({ training: v === "on" })}
+            />
+            <Choice
+              label="Units"
+              value={ui.units}
+              options={["metric", "imperial"]}
+              onPick={(units) => setUi({ units })}
+            />
           </div>
           {ui.ready ? (
             <button
@@ -172,19 +249,30 @@ export function Menu() {
               onClick={ui.paused && phase === "driving" ? () => setUi({ paused: false }) : begin}
               className="rounded-md bg-primary px-8 py-3 font-display text-2xl font-semibold uppercase tracking-wider text-primary-foreground shadow-lg transition-transform hover:scale-[1.03] active:scale-95"
             >
-              {ui.paused && phase === "driving" ? "Resume" : phase === "summary" ? `Drive back to ${line?.def.termini[g.trip === 0 ? 0 : 1] ?? ""}` : "Start shift"}
+              {ui.paused && phase === "driving"
+                ? "Resume"
+                : phase === "summary"
+                  ? `Drive back to ${line?.def.termini[g.trip === 0 ? 0 : 1] ?? ""}`
+                  : "Start shift"}
             </button>
           ) : (
             <div className="w-56" role="status">
-              <div className="mb-1 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Loading the city… {Math.round(progress)}%</div>
+              <div className="mb-1 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                Loading the city… {Math.round(progress)}%
+              </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                <div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} />
+                <div
+                  className="h-full bg-primary transition-all"
+                  style={{ width: `${progress}%` }}
+                />
               </div>
             </div>
           )}
         </div>
         <p className="mt-5 text-[0.7rem] leading-relaxed text-muted-foreground">
-          Bus based on “New Flyer Xcelsior XN40 – Bus Simulator 17” by Villanueva-Jonatan-32621 (sketchfab.com/vj32621), licensed CC BY 4.0, repainted and fitted with trolley poles. Traffic models by Kenney (CC0).
+          Bus based on “New Flyer Xcelsior XN40 – Bus Simulator 17” by Villanueva-Jonatan-32621
+          (sketchfab.com/vj32621), licensed CC BY 4.0, repainted and fitted with trolley poles.
+          Traffic models by Kenney (CC0).
         </p>
       </div>
     </div>

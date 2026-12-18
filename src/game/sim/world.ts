@@ -50,7 +50,11 @@ const TILE_STREETS: [number, number][] = [
   [135.8, 16],
 ];
 
-function spread(roads: [number, number][], tiles: readonly number[], place: (i: number, c: number) => number): RoadSpec[] {
+function spread(
+  roads: [number, number][],
+  tiles: readonly number[],
+  place: (i: number, c: number) => number,
+): RoadSpec[] {
   const seen = new Map<number, RoadSpec>();
   for (const i of tiles) {
     for (const [c, w] of roads) {
@@ -71,6 +75,14 @@ export interface Box {
   maxZ: number;
 }
 
+/** A redeveloped block beside Chambers Street, reserved for the off-street terminal. */
+export const TERMINAL_SITE: Box = { minX: -1267, maxX: -1202, minZ: 753, maxZ: 807 };
+export const overlapsTerminal = (b: Box) =>
+  b.minX < TERMINAL_SITE.maxX &&
+  b.maxX > TERMINAL_SITE.minX &&
+  b.minZ < TERMINAL_SITE.maxZ &&
+  b.maxZ > TERMINAL_SITE.minZ;
+
 const data = raw as {
   buildings: number[][];
   shelters: number[][];
@@ -88,7 +100,12 @@ function allTiles(rows: number[][]): Box[] {
         const x1 = tileX(ix, maxX);
         const z0 = tileZ(iz, minZ);
         const z1 = tileZ(iz, maxZ);
-        out.push({ minX: Math.min(x0, x1), maxX: Math.max(x0, x1), minZ: Math.min(z0, z1), maxZ: Math.max(z0, z1) });
+        out.push({
+          minX: Math.min(x0, x1),
+          maxX: Math.max(x0, x1),
+          minZ: Math.min(z0, z1),
+          maxZ: Math.max(z0, z1),
+        });
       }
     }
   }
@@ -101,8 +118,14 @@ function everywhere(x: number, z: number): { x: number; z: number }[] {
 }
 
 /** Solid obstacles: buildings and kiosks in every tile of the city. */
-export const OBSTACLES: Box[] = [...allTiles(data.buildings), ...allTiles(data.kiosks)];
+export const OBSTACLES: Box[] = [...allTiles(data.buildings), ...allTiles(data.kiosks)].filter(
+  (b) => !overlapsTerminal(b),
+);
 
-export const SHELTERS: { x: number; z: number }[] = data.shelters.flatMap((s) => everywhere(s[0] ?? 0, s[1] ?? 0));
+export const SHELTERS: { x: number; z: number }[] = data.shelters.flatMap((s) =>
+  everywhere(s[0] ?? 0, s[1] ?? 0),
+);
 
-export const LAMPS: { x: number; y: number; z: number }[] = data.lamps.flatMap((l) => everywhere(l[0] ?? 0, l[2] ?? 0).map((p) => ({ ...p, y: l[1] ?? 0 })));
+export const LAMPS: { x: number; y: number; z: number }[] = data.lamps.flatMap((l) =>
+  everywhere(l[0] ?? 0, l[2] ?? 0).map((p) => ({ ...p, y: l[1] ?? 0 })),
+);

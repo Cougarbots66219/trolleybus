@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { POLE_SPACING, WIRE_HEIGHT } from "../sim/bus";
 import { type Network, type Sample, pointAt } from "../sim/network";
 import { AVENUES, STREETS, TILE_W, TILE_H, type RoadSpec } from "../sim/world";
-import { useUi } from "../store";
+import { getGame, useUi } from "../store";
 import { viewRange } from "../view";
 
 const WIRE_R = 0.02;
@@ -88,17 +88,32 @@ function slack(a: V3, b: V3, sag: number): V3[] {
   const N = 5;
   for (let i = 1; i <= N; i++) {
     const t = i / N;
-    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t]);
+    out.push([
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t),
+      a[2] + (b[2] - a[2]) * t,
+    ]);
   }
   return out;
 }
 
 const nearestRoad = (roads: RoadSpec[], c: number): RoadSpec | undefined =>
-  roads.reduce<RoadSpec | undefined>((best, r) => (!best || Math.abs(r.c - c) < Math.abs(best.c - c) ? r : best), undefined);
+  roads.reduce<RoadSpec | undefined>(
+    (best, r) => (!best || Math.abs(r.c - c) < Math.abs(best.c - c) ? r : best),
+    undefined,
+  );
 
 /** A span from kerb pole to kerb pole across a road; `us` are the wire positions across it. */
-function addSpan(out: Suspension, alongX: boolean, fixed: number, centre: number, reach: number, us: number[]) {
-  const at = (u: number, y: number): V3 => (alongX ? [centre + u, y, fixed] : [fixed, y, centre + u]);
+function addSpan(
+  out: Suspension,
+  alongX: boolean,
+  fixed: number,
+  centre: number,
+  reach: number,
+  us: number[],
+) {
+  const at = (u: number, y: number): V3 =>
+    alongX ? [centre + u, y, fixed] : [fixed, y, centre + u];
   const sorted = [...us].sort((a, b) => a - b);
   const marks: V3[] = [at(-reach, TIE_Y), ...sorted.map((u) => at(u, HANG_Y)), at(reach, TIE_Y)];
   const line: V3[] = [marks[0] ?? at(-reach, TIE_Y)];
@@ -128,10 +143,23 @@ function addSpan(out: Suspension, alongX: boolean, fixed: number, centre: number
 function buildSuspension(net: Network): Suspension {
   const out: Suspension = { poles: [], cables: [], hangers: [], insulators: [], curvePieces: [] };
   const s: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
+  const terminalEdges = new Set(getGame().terminal.edges);
+  for (const id of terminalEdges) {
+    const e = net.edges[id];
+    if (!e || e.len < 3) continue;
+    for (const fraction of [0.3, 0.7]) {
+      pointAt(e, e.len * fraction, s);
+      const a: V3 = [s.x - s.tz * 5, TIE_Y, s.z + s.tx * 5];
+      const b: V3 = [s.x + s.tz * 5, TIE_Y, s.z - s.tx * 5];
+      out.poles.push({ x: a[0], z: a[2] }, { x: b[0], z: b[2] });
+      out.cables.push([a, ...slack(a, b, 0.4)]);
+      out.hangers.push({ x: s.x, z: s.z, yaw: Math.atan2(s.tx, s.tz) });
+    }
+  }
 
   // spans along the blocks, every ~30 m, skipping the mouths of side streets
   for (const e of net.edges) {
-    if (e.kind !== "lane") continue;
+    if (e.kind !== "lane" || terminalEdges.has(e.id)) continue;
     const onAvenue = e.heading % 2 === 0;
     const start = e.pts[0];
     if (!start) continue;
@@ -145,16 +173,22 @@ function buildSuspension(net: Network): Suspension {
       const p = o.pts[0];
       const q = o.pts[o.pts.length - 1];
       if (o.kind !== "lane" || o.heading !== (e.heading + 2) % 4 || !p || !q) return false;
-      return Math.abs((onAvenue ? p.x : p.z) - road.c + own) < 0.5 && Math.abs(((onAvenue ? p.z + q.z : p.x + q.x) / 2) - mid) < 2;
+      return (
+        Math.abs((onAvenue ? p.x : p.z) - road.c + own) < 0.5 &&
+        Math.abs((onAvenue ? p.z + q.z : p.x + q.x) / 2 - mid) < 2
+      );
     });
     if (twin && e.heading > 1) continue;
-    const wires = twin ? [-own - POLE_SPACING, -own + POLE_SPACING, own - POLE_SPACING, own + POLE_SPACING] : [own - POLE_SPACING, own + POLE_SPACING];
+    const wires = twin
+      ? [-own - POLE_SPACING, -own + POLE_SPACING, own - POLE_SPACING, own + POLE_SPACING]
+      : [own - POLE_SPACING, own + POLE_SPACING];
     const reach = road.w / 2 + POLE_BACK;
     const count = Math.max(1, Math.round(e.len / 30));
     for (let i = 0; i < count; i++) {
       pointAt(e, ((i + 0.5) / count) * e.len, s);
       const along = onAvenue ? s.z : s.x;
-      if ((onAvenue ? STREETS : AVENUES).some((r) => Math.abs(along - r.c) < r.w / 2 + 1.5)) continue;
+      if ((onAvenue ? STREETS : AVENUES).some((r) => Math.abs(along - r.c) < r.w / 2 + 1.5))
+        continue;
       addSpan(out, onAvenue, along, road.c, reach, wires);
       for (const u of [-reach, reach]) {
         out.poles.push(onAvenue ? { x: road.c + u, z: along } : { x: along, z: road.c + u });
@@ -184,7 +218,8 @@ function buildSuspension(net: Network): Suspension {
     for (const e of inside) {
       const p = e.pts[0];
       if (e.kind !== "straight" || !p) continue;
-      if (e.heading % 2 === 0) acrossAvenue.push(p.x - j.x - POLE_SPACING, p.x - j.x + POLE_SPACING);
+      if (e.heading % 2 === 0)
+        acrossAvenue.push(p.x - j.x - POLE_SPACING, p.x - j.x + POLE_SPACING);
       else acrossStreet.push(p.z - j.z - POLE_SPACING, p.z - j.z + POLE_SPACING);
     }
     for (const side of [-1, 1]) {
@@ -198,7 +233,11 @@ function buildSuspension(net: Network): Suspension {
         const nx = -sample.tz;
         const nz = sample.tx;
         for (const side of [-1, 1]) {
-          out.curvePieces.push({ x: sample.x + nx * side * POLE_SPACING, z: sample.z + nz * side * POLE_SPACING, yaw: Math.atan2(sample.tx, sample.tz) });
+          out.curvePieces.push({
+            x: sample.x + nx * side * POLE_SPACING,
+            z: sample.z + nz * side * POLE_SPACING,
+            yaw: Math.atan2(sample.tx, sample.tz),
+          });
         }
         const outX = (e.kind === "left" ? -1 : 1) * sample.tz;
         const outZ = (e.kind === "left" ? 1 : -1) * sample.tx;
@@ -219,8 +258,19 @@ function buildSuspension(net: Network): Suspension {
         out.cables.push([from, ...slack(from, to, Math.min(0.35, run * 0.025))]);
         const yaw = Math.atan2(-(best.z - sample.z), best.x - sample.x);
         const f = Math.min(0.4, 1.1 / run);
-        out.insulators.push({ p: [sample.x + (best.x - sample.x) * f, HANG_Y - 0.1 + (TIE_Y - HANG_Y) * f, sample.z + (best.z - sample.z) * f], yaw });
-        out.hangers.push({ x: sample.x, z: sample.z, yaw: Math.atan2(-(best.z - sample.z), best.x - sample.x) });
+        out.insulators.push({
+          p: [
+            sample.x + (best.x - sample.x) * f,
+            HANG_Y - 0.1 + (TIE_Y - HANG_Y) * f,
+            sample.z + (best.z - sample.z) * f,
+          ],
+          yaw,
+        });
+        out.hangers.push({
+          x: sample.x,
+          z: sample.z,
+          yaw: Math.atan2(-(best.z - sample.z), best.x - sample.x),
+        });
       }
     }
   });
@@ -277,8 +327,16 @@ function WireChunk({ net, x, z }: { net: Network; x: number; z: number }) {
   });
   const { wires, poles, cables, hangers, insulators, curvePieces } = useMemo(() => {
     const sus = buildSuspension(net);
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x3d4a45, metalness: 0.6, roughness: 0.5 });
-    const polesMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.17, POLE_H, 8), poleMat, sus.poles.length);
+    const poleMat = new THREE.MeshStandardMaterial({
+      color: 0x3d4a45,
+      metalness: 0.6,
+      roughness: 0.5,
+    });
+    const polesMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.1, 0.17, POLE_H, 8),
+      poleMat,
+      sus.poles.length,
+    );
     const hangMesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.05, 0.3, 0.12),
       new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 0.6 }),
@@ -333,7 +391,14 @@ function WireChunk({ net, x, z }: { net: Network; x: number; z: number }) {
       new THREE.MeshStandardMaterial({ color: 0x59615f, metalness: 0.8, roughness: 0.4 }),
     );
     cableMesh.frustumCulled = false;
-    return { wires: wireMesh, poles: polesMesh, cables: cableMesh, hangers: hangMesh, insulators: insMesh, curvePieces: pieceMesh };
+    return {
+      wires: wireMesh,
+      poles: polesMesh,
+      cables: cableMesh,
+      hangers: hangMesh,
+      insulators: insMesh,
+      curvePieces: pieceMesh,
+    };
   }, [net]);
   return (
     <group ref={ref}>
@@ -366,7 +431,18 @@ export function Wires({ net }: { net: Network }) {
       }
       chunk.edges.push(e);
     }
-    return [...groups.entries()].map(([key, c]) => ({ key, x: c.x, z: c.z, net: { ...net, edges: c.edges } }));
+    return [...groups.entries()].map(([key, c]) => ({
+      key,
+      x: c.x,
+      z: c.z,
+      net: { ...net, edges: c.edges },
+    }));
   }, [net]);
-  return <>{chunks.map((c) => <WireChunk key={c.key} net={c.net} x={c.x} z={c.z} />)}</>;
+  return (
+    <>
+      {chunks.map((c) => (
+        <WireChunk key={c.key} net={c.net} x={c.x} z={c.z} />
+      ))}
+    </>
+  );
 }

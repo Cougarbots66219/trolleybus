@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import { createGame, startShift, stepGame } from "@/game/sim/game";
+import { placeOnWire } from "@/game/sim/bus";
+import { findPath, pointAt } from "@/game/sim/network";
+import { roadMarkings } from "@/game/sim/roadmarkings";
+import { GREEN, RED, signalState, pedestrianState } from "@/game/sim/signals";
+import { createStreetLife, stepStreetLife } from "@/game/sim/streetlife";
+import { createTraffic, stepTraffic } from "@/game/sim/traffic";
+import { AVENUES, STREETS, OBSTACLES, TERMINAL_SITE, overlapsTerminal } from "@/game/sim/world";
+import { isBusLane } from "@/game/sim/buslanes";
+
+describe("off-street terminal", () => {
+  it("provides separate wired bays for 14 and 30, connected to each line", () => {
+    const g = createGame();
+    expect(g.terminal.bays.map((b) => b.line)).toEqual(["14", "30"]);
+    expect(new Set(g.terminal.bays.map((b) => b.stop.edge)).size).toBe(2);
+    for (const bay of g.terminal.bays) {
+      const line = g.lines.find((l) => l.def.id === bay.line);
+      if (!line) throw new Error("Missing terminal route");
+      expect(bay.stop.z).toBeLessThan(TERMINAL_SITE.maxZ - 10);
+      expect(line.stops).toContain(bay.stop);
+      for (const id of bay.path) expect(line.index.has(id)).toBe(true);
+      const entry = bay.path[0],
+        exit = bay.path[bay.path.length - 1];
+      if (entry === undefined || exit === undefined) throw new Error("Missing terminal driveway");
+      expect(findPath(g.net, entry, 0, bay.stop.edge, bay.stop.s)).not.toBeNull();
+      expect(findPath(g.net, bay.stop.edge, bay.stop.s, exit, 1)).not.toBeNull();
+      expect(g.net.edges[entry]?.kind).toBe("right");
+      expect(g.net.edges[exit]?.kind).toBe("right");
+    }
+    expect(OBSTACLES.some(overlapsTerminal)).toBe(false);
+  });
+  it("boards passengers in each bay without colliding with former buildings", () => {
+    for (const index of [1, 3]) {
+      const g = createGame(index, index === 1 ? 1 : 0);
+      g.traffic.cars = [];
+      g.streetLife.walkers = [];
+      startShift(g);
+      g.activeStop = g.stops.findIndex((s) => !!s.transitBay);
+      const st = g.stops[g.activeStop];
+      if (!st) throw new Error("Missing bay");
+      st.waiting = 2;
+      g.request.will = false;
+      placeOnWire(g.bus, g.net, st.edge, st.s - 12);
+      g.bus.doorsOpen = true;
+      for (let t = 0; t < 8; t += 1 / 60)
+        stepGame(g, { throttle: 0, brake: 0, steer: 0, handbrake: true }, 1 / 60);
+      expect(g.inZone).toBe(true);
+      expect(g.service.state).toBe("done");
+      expect(g.passengers).toBe(2);
+      expect(g.crashes).toBe(0);
+      expect(g.bus.pole.state).toBe("wire");
+    }
+  });
+});
+
+describe("street improvements", () => {
+  it("keeps street stop platforms and the boarding bus clear of every side road", () => {
+    for (const st of createGame().allStops) {
+      if (st.transitBay) continue;
+      const cross = st.dirX ? AVENUES : STREETS;
+      const coordinate = st.dirX ? st.x : st.z;
+      const direction = st.dirX || st.dirZ;
+      for (const r of cross) {
+        const along = (r.c - coordinate) * direction;
+        expect(along - r.w / 2 >= 8 - 0.001 || along + r.w / 2 <= -19 + 0.001).toBe(true);
+      }
+    }
+  });
+  it("expands the painted bus-lane coverage beyond the old downtown rectangle", () => {
+    const g = createGame();
+    const painted = g.net.edges.filter(isBusLane);
+    expect(painted.length).toBeGreaterThan(100);
+    expect(painted.length).toBeLessThan(g.net.edges.filter((e) => e.kind === "lane").length);
+  });
+  it("makes both double-yellow and white road markings, clear of the terminal", () => {
+    const marks = roadMarkings();
+    expect(marks.filter((m) => m.yellow).length).toBeGreaterThan(100);
+    expect(marks.filter((m) => !m.yellow).length).toBeGreaterThan(100);
+    for (const m of marks)
+      expect(
+        overlapsTerminal({
+          minX: m.x - m.w / 2,
+          maxX: m.x + m.w / 2,
+          minZ: m.z - m.d / 2,
+          maxZ: m.z + m.d / 2,
+        }),
+      ).toBe(false);
+  });
+  it("provides more cars and cyclists sharing the road rules", () => {
+    const g = createGame();
+    expect(g.traffic.cars.filter((c) => c.kind === "car")).toHaveLength(80);
+    expect(g.traffic.cars.filter((c) => c.kind === "bike")).toHaveLength(16);
+    expect(g.traffic.cars.filter((c) => c.kind === "bus")).toHaveLength(6);
+    const t = createTraffic(g.traffic.net, 1, 1),
+      bike = t.cars[0];
+    const lane = t.net.edges.find((e) => e.kind === "lane" && e.len > 100);
+    if (!bike || !lane) throw new Error("Missing cyclist");
+    bike.edge = lane.id;
+    bike.s = 1;
+    bike.next = -1;
+    const at = pointAt(lane, 1, { x: 0, z: 0, tx: 0, tz: 0 });
+    bike.x = at.x;
+    bike.z = at.z;
+    bike.heading = Math.atan2(at.tx, at.tz);
+    for (let s = 0; s < 5; s += 1 / 60) stepTraffic(t, 1 / 60, [], s);
+    expect(bike.s).toBeGreaterThan(1);
+    expect(bike.v).toBeLessThanOrEqual(4.5);
+  });
+  it("moves the other buses through city traffic", () => {
+    const g = createGame(),
+      t = createTraffic(g.traffic.net, 1, 0, 1),
+      bus = t.cars[0];
+    const lane = t.net.edges.find((e) => e.kind === "lane" && e.len > 80);
+    if (!bus || !lane) throw new Error("Missing bus lane");
+    bus.edge = lane.id;
+    bus.s = 5;
+    bus.next = -1;
+    for (let s = 0; s < 3; s += 1 / 60) stepTraffic(t, 1 / 60, [], s);
+    expect(bus.kind).toBe("bus");
+    expect(bus.s).toBeGreaterThan(10);
+  });
+  it("holds cyclists at red lights just like cars", () => {
+    const g = createGame(),
+      t = createTraffic(g.traffic.net, 1, 1),
+      bike = t.cars[0];
+    const lane = t.net.edges.find(
+      (e) =>
+        e.kind === "lane" &&
+        e.len > 80 &&
+        t.controls[t.net.edges[t.net.nodes[e.to]?.out[0] ?? -1]?.junction ?? -1] === "signal",
+    );
+    if (!bike || !lane) throw new Error("Missing signal approach");
+    const next = t.net.nodes[lane.to]?.out[0];
+    if (next === undefined) throw new Error("Missing next edge");
+    const junction = t.net.edges[next]?.junction ?? -1;
+    let red = 0;
+    while (signalState(red, t.offsets[junction] ?? 0, lane.heading % 2 === 0) !== RED) red += 0.1;
+    bike.edge = lane.id;
+    bike.s = lane.len - 0.8;
+    bike.v = 0;
+    bike.next = next;
+    for (let s = 0; s < 1; s += 1 / 60) stepTraffic(t, 1 / 60, [], red + 0.1);
+    expect(bike.edge).toBe(lane.id);
+    expect(bike.v).toBeLessThan(0.2);
+  });
+  it("walks on sidewalks and waits for green before entering crosswalks", () => {
+    const g = createGame(),
+      life = createStreetLife(g.traffic.net, g.bus.x, g.bus.z);
+    expect(life.walkers.filter((p) => !p.crossing).length).toBeGreaterThan(20);
+    const crossing = life.walkers.find((p) => p.crossing);
+    if (!crossing) throw new Error("Missing crosswalk");
+    crossing.s = 0;
+    crossing.direction = 1;
+    let red = 0;
+    while (pedestrianState(red, crossing.offset) !== RED) red += 0.1;
+    stepStreetLife({ walkers: [crossing] }, 1, red);
+    expect(crossing.s).toBe(0);
+    expect(crossing.moving).toBe(false);
+    let green = 0;
+    while (pedestrianState(green, crossing.offset) !== GREEN) green += 0.1;
+    stepStreetLife({ walkers: [crossing] }, 1, green);
+    expect(crossing.s).toBeGreaterThan(0);
+    const before = crossing.s;
+    stepStreetLife({ walkers: [crossing] }, 1, red);
+    expect(crossing.s).toBeGreaterThan(before);
+  });
+  it("holds a car for the walk phase even where its road normally has priority", () => {
+    const g = createGame(),
+      t = createTraffic(g.traffic.net, 1),
+      car = t.cars[0];
+    const lane = t.net.edges.find((e) => {
+      const next = t.net.edges[t.net.nodes[e.to]?.out[0] ?? -1];
+      const control = t.controls[next?.junction ?? -1];
+      return (
+        e.kind === "lane" &&
+        e.len > 80 &&
+        control === (e.heading % 2 === 0 ? "streetStops" : "avenueStops")
+      );
+    });
+    if (!car || !lane) throw new Error("Missing priority approach");
+    const next = t.net.nodes[lane.to]?.out[0];
+    if (next === undefined) throw new Error("Missing crossing edge");
+    const off = t.offsets[t.net.edges[next]?.junction ?? -1] ?? 0;
+    let walk = 0;
+    while (pedestrianState(walk, off) !== GREEN) walk += 0.1;
+    car.edge = lane.id;
+    car.next = next;
+    car.s = lane.len - 0.8;
+    car.v = 0;
+    for (let s = 0; s < 1; s += 1 / 60) stepTraffic(t, 1 / 60, [], walk + 0.1);
+    expect(car.edge).toBe(lane.id);
+    expect(car.v).toBeLessThan(0.2);
+  });
+});

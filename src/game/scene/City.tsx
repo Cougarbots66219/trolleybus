@@ -5,11 +5,26 @@ import * as THREE from "three";
 
 import cityModel from "@/assets/models/city.glb.asset.json";
 
-import { TILES_X, TILES_Z, TILE_H, TILE_W } from "../sim/world";
+import { TILES_X, TILES_Z, TILE_H, TILE_W, TERMINAL_SITE } from "../sim/world";
 import { setUi, useUi } from "../store";
 import { viewRange } from "../view";
 
 useGLTF.preload(cityModel.url);
+
+/** The color and shadow passes cut out the same redeveloped block. */
+function cutTerminal(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]) {
+  shader.vertexShader = "varying vec3 vTerminalWorld;\n" + shader.vertexShader;
+  shader.vertexShader = shader.vertexShader.replace(
+    "#include <project_vertex>",
+    "#include <project_vertex>\nvTerminalWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+  );
+  shader.fragmentShader = "varying vec3 vTerminalWorld;\n" + shader.fragmentShader;
+  const s = TERMINAL_SITE;
+  shader.fragmentShader = shader.fragmentShader.replace(
+    "#include <clipping_planes_fragment>",
+    `#include <clipping_planes_fragment>\nif (vTerminalWorld.x > ${s.minX.toFixed(1)} && vTerminalWorld.x < ${s.maxX.toFixed(1)} && vTerminalWorld.z > ${s.minZ.toFixed(1)} && vTerminalWorld.z < ${s.maxZ.toFixed(1)} && vTerminalWorld.y > 0.05) discard;`,
+  );
+}
 
 /**
  * One tile of the city: a copy of the model, mirrored in odd columns and rows, whose materials are
@@ -21,16 +36,23 @@ function makeTile(source: THREE.Object3D, ix: number, iz: number, aniso: number)
   const cx = ix * TILE_W;
   const cz = iz * TILE_H;
   const planes: THREE.Plane[] = [];
-  if (ix !== TILES_X[0]) planes.push(new THREE.Plane(new THREE.Vector3(1, 0, 0), -(cx - TILE_W / 2)));
-  if (ix !== TILES_X[TILES_X.length - 1]) planes.push(new THREE.Plane(new THREE.Vector3(-1, 0, 0), cx + TILE_W / 2));
-  if (iz !== TILES_Z[0]) planes.push(new THREE.Plane(new THREE.Vector3(0, 0, 1), -(cz - TILE_H / 2)));
-  if (iz !== TILES_Z[TILES_Z.length - 1]) planes.push(new THREE.Plane(new THREE.Vector3(0, 0, -1), cz + TILE_H / 2));
+  if (ix !== TILES_X[0])
+    planes.push(new THREE.Plane(new THREE.Vector3(1, 0, 0), -(cx - TILE_W / 2)));
+  if (ix !== TILES_X[TILES_X.length - 1])
+    planes.push(new THREE.Plane(new THREE.Vector3(-1, 0, 0), cx + TILE_W / 2));
+  if (iz !== TILES_Z[0])
+    planes.push(new THREE.Plane(new THREE.Vector3(0, 0, 1), -(cz - TILE_H / 2)));
+  if (iz !== TILES_Z[TILES_Z.length - 1])
+    planes.push(new THREE.Plane(new THREE.Vector3(0, 0, -1), cz + TILE_H / 2));
   const cache = new Map<THREE.Material, THREE.Material>();
   const cut = (m: THREE.Material) => {
     let c = cache.get(m);
     if (!c) {
       c = m.clone();
       c.clippingPlanes = planes;
+      // Clear this one redeveloped block in world space, including joined model meshes.
+      c.onBeforeCompile = cutTerminal;
+      c.customProgramCacheKey = () => "terminal-clearing-v1";
       const std = c as THREE.MeshStandardMaterial;
       for (const tex of [std.map, std.normalMap, std.roughnessMap]) if (tex) tex.anisotropy = aniso;
       cache.set(m, c);
@@ -41,6 +63,20 @@ function makeTile(source: THREE.Object3D, ix: number, iz: number, aniso: number)
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cut) : cut(mesh.material);
+    if (mesh.name.includes("Road")) {
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = mesh.name.includes("Markings") ? -3 : mesh.name.endsWith("_1") ? -2 : -1;
+        m.polygonOffsetUnits = m.polygonOffsetFactor;
+      }
+    }
+    const depth = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      clippingPlanes: planes,
+    });
+    depth.onBeforeCompile = cutTerminal;
+    depth.customProgramCacheKey = () => "terminal-clearing-depth-v1";
+    mesh.customDepthMaterial = depth;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
   });
@@ -79,7 +115,11 @@ export function City() {
         const s = mesh.geometry.boundingSphere;
         if (!s) return;
         const scale = mesh.matrixWorld.getMaxScaleOnAxis();
-        blocks.push({ mesh, centre: s.center.clone().applyMatrix4(mesh.matrixWorld), radius: s.radius * scale });
+        blocks.push({
+          mesh,
+          centre: s.center.clone().applyMatrix4(mesh.matrixWorld),
+          radius: s.radius * scale,
+        });
       });
       parts.push({ tile: t, parts: blocks });
     }

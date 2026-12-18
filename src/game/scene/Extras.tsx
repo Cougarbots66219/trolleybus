@@ -1,12 +1,14 @@
 import { useGLTF } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import carGreen from "@/assets/models/car-green.glb.asset.json";
 import carPurple from "@/assets/models/car-purple.glb.asset.json";
 import carRed from "@/assets/models/car-red.glb.asset.json";
 import carYellow from "@/assets/models/car-yellow.glb.asset.json";
+import busModel from "@/assets/models/trolleybus.glb.asset.json";
 
 import { poleTip } from "../sim/bus";
 import type { Stop } from "../sim/game";
@@ -22,54 +24,101 @@ export function TrafficView() {
   const b = useGLTF(CAR_URLS[1] ?? "");
   const c = useGLTF(CAR_URLS[2] ?? "");
   const d = useGLTF(CAR_URLS[3] ?? "");
-  const cars = useMemo(() => {
-    const sources = [a.scene, b.scene, c.scene, d.scene];
-    return getGame().traffic.cars.map((car) => {
-      const src = sources[car.look % sources.length] ?? a.scene;
-      const copy = src.clone(true);
-      copy.scale.setScalar(CAR_SCALE);
-      copy.traverse((o) => {
-        o.castShadow = true;
-      });
-      // blinkers on the four corners; the car's own left is +x
-      const sides = [1, -1].map((side) => {
-        const group = new THREE.Group();
-        for (const end of [1, -1]) {
-          const lamp = new THREE.Mesh(BLINKER_BOX, BLINKER_MAT);
-          lamp.position.set((side * 0.86) / CAR_SCALE, 0.72 / CAR_SCALE, (end * 1.95) / CAR_SCALE);
-          lamp.scale.setScalar(1 / CAR_SCALE);
-          group.add(lamp);
+  const bus = useGLTF(busModel.url);
+  const batches = useMemo(
+    () =>
+      [a.scene, b.scene, c.scene, d.scene, bus.scene].map((source, look) => {
+        source.updateMatrixWorld(true);
+        const cars = getGame()
+          .traffic.cars.map((car, i) => ({ car, i }))
+          .filter(({ car }) =>
+            look === 4 ? car.kind === "bus" : car.kind === "car" && car.look % 4 === look,
+          )
+          .map(({ i }) => i);
+        const meshes: THREE.InstancedMesh[] = [];
+        const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+        source.traverse((o) => {
+          if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
+          const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+          if (look === 4) geo.translate(0, -0.2, 0);
+          const list = parts.get(o.material) ?? [];
+          list.push(geo);
+          parts.set(o.material, list);
+        });
+        for (const [mat, list] of parts) {
+          const geo = mergeGeometries(list);
+          list.forEach((g) => g.dispose());
+          if (!geo) continue;
+          const mesh = new THREE.InstancedMesh(geo, mat, cars.length);
+          mesh.castShadow = true;
+          mesh.frustumCulled = false;
+          meshes.push(mesh);
         }
-        group.visible = false;
-        copy.add(group);
-        return group;
-      });
-      return { copy, left: sides[0], right: sides[1] };
-    });
-  }, [a, b, c, d]);
+        return { cars, meshes };
+      }),
+    [a.scene, b.scene, c.scene, d.scene, bus.scene],
+  );
+  const lamps = useMemo(() => new THREE.InstancedMesh(BLINKER_BOX, BLINKER_MAT, 408), []);
+  const transform = useMemo(() => new THREE.Object3D(), []);
+  useEffect(
+    () => () => batches.forEach((batch) => batch.meshes.forEach((mesh) => mesh.geometry.dispose())),
+    [batches],
+  );
   useFrame(() => {
-    const list = getGame().traffic.cars;
-    const blinkOn = (getGame().clock * 1.5) % 1 < 0.5;
-    for (let i = 0; i < cars.length; i++) {
-      const car = list[i];
-      const view = cars[i];
-      if (!car || !view) continue;
-      view.copy.position.set(car.x, 0, car.z);
-      view.copy.rotation.y = car.heading;
-      if (view.left) view.left.visible = blinkOn && car.signal === -1;
-      if (view.right) view.right.visible = blinkOn && car.signal === 1;
+    const g = getGame();
+    let lamp = 0;
+    for (const batch of batches) {
+      for (const [instance, index] of batch.cars.entries()) {
+        const car = g.traffic.cars[index];
+        if (!car) continue;
+        transform.position.set(car.x, 0, car.z);
+        transform.rotation.set(0, car.heading, 0);
+        transform.scale.setScalar(car.kind === "bus" ? 1 : CAR_SCALE);
+        transform.updateMatrix();
+        for (const mesh of batch.meshes) mesh.setMatrixAt(instance, transform.matrix);
+        for (const side of [1, -1])
+          for (const end of [1, -1]) {
+            const on = (g.clock * 1.5) % 1 < 0.5 && car.signal === (side === 1 ? -1 : 1);
+            const x = side * (car.kind === "bus" ? 1.25 : 0.86),
+              z = end * (car.kind === "bus" ? 6.1 : 1.95);
+            transform.position.set(
+              car.x + Math.cos(car.heading) * x + Math.sin(car.heading) * z,
+              0.72,
+              car.z - Math.sin(car.heading) * x + Math.cos(car.heading) * z,
+            );
+            transform.scale.setScalar(on ? 1 : 0);
+            transform.updateMatrix();
+            lamps.setMatrixAt(lamp++, transform.matrix);
+          }
+      }
+      batch.meshes.forEach((mesh) => {
+        mesh.instanceMatrix.needsUpdate = true;
+      });
     }
+    lamps.count = lamp;
+    lamps.instanceMatrix.needsUpdate = true;
+    lamps.frustumCulled = false;
   });
   return (
-    <>
-      {cars.map((o, i) => (
-        <primitive key={i} object={o.copy} />
-      ))}
-    </>
+    <group name="Instanced car traffic">
+      {batches.flatMap((batch, i) =>
+        batch.meshes.map((mesh, j) => <primitive key={`${i}:${j}`} object={mesh} />),
+      )}
+      <primitive object={lamps} />
+    </group>
   );
 }
 
-const SHIRTS = ["#c0392b", "#2c6fb7", "#2e8b57", "#d9a441", "#6b4fa0", "#44484f", "#d06c8a", "#e8e4da"];
+const SHIRTS = [
+  "#c0392b",
+  "#2c6fb7",
+  "#2e8b57",
+  "#d9a441",
+  "#6b4fa0",
+  "#44484f",
+  "#d06c8a",
+  "#e8e4da",
+];
 
 /** Sign posts for stops without a shelter, the marker on the stop to serve, and the people waiting there. */
 export function StopsLayer() {
@@ -81,8 +130,17 @@ export function StopsLayer() {
 
   const signs = useMemo(() => {
     const root = new THREE.Group();
-    const post = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.4 });
-    const plate = new THREE.MeshStandardMaterial({ color: 0x0f4fa8, roughness: 0.5, emissive: 0x0a2a66, emissiveIntensity: 0.3 });
+    const post = new THREE.MeshStandardMaterial({
+      color: 0x9aa0a6,
+      metalness: 0.7,
+      roughness: 0.4,
+    });
+    const plate = new THREE.MeshStandardMaterial({
+      color: 0x0f4fa8,
+      roughness: 0.5,
+      emissive: 0x0a2a66,
+      emissiveIntensity: 0.3,
+    });
     const pad = new THREE.MeshStandardMaterial({ color: 0xc9b458, roughness: 0.9 });
     for (const st of g.allStops) {
       if (st.shelter) continue;
@@ -106,13 +164,26 @@ export function StopsLayer() {
   }, [g]);
 
   const people = useMemo(() => {
-    const bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.17, 0.42, 4, 10), new THREE.MeshStandardMaterial({ roughness: 0.85 }), MAX);
-    const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.12, 12, 10), new THREE.MeshStandardMaterial({ color: 0xd9a98a, roughness: 0.7 }), MAX);
-    const legs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.1, 0.85, 8), new THREE.MeshStandardMaterial({ color: 0x23262d, roughness: 0.9 }), MAX);
+    const bodies = new THREE.InstancedMesh(
+      new THREE.CapsuleGeometry(0.17, 0.42, 4, 10),
+      new THREE.MeshStandardMaterial({ roughness: 0.85 }),
+      MAX,
+    );
+    const heads = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.12, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0xd9a98a, roughness: 0.7 }),
+      MAX,
+    );
+    const legs = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.13, 0.1, 0.85, 8),
+      new THREE.MeshStandardMaterial({ color: 0x23262d, roughness: 0.9 }),
+      MAX,
+    );
     legs.castShadow = true;
     legs.frustumCulled = false;
     const col = new THREE.Color();
-    for (let i = 0; i < MAX; i++) bodies.setColorAt(i, col.set(SHIRTS[i % SHIRTS.length] ?? "#888"));
+    for (let i = 0; i < MAX; i++)
+      bodies.setColorAt(i, col.set(SHIRTS[i % SHIRTS.length] ?? "#888"));
     bodies.castShadow = true;
     bodies.frustumCulled = false;
     heads.frustumCulled = false;
@@ -203,11 +274,25 @@ export function Sparks() {
   const light = useRef<THREE.PointLight>(null);
   const flash = useRef(0);
   const next = useRef(0);
-  const sim = useMemo(() => ({ vel: new Float32Array(N_SPARKS * 3), life: new Float32Array(N_SPARKS) }), []);
+  const sim = useMemo(
+    () => ({ vel: new Float32Array(N_SPARKS * 3), life: new Float32Array(N_SPARKS) }),
+    [],
+  );
   const points = useMemo(() => {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(N_SPARKS * 3).fill(-999), 3));
-    const mat = new THREE.PointsMaterial({ color: 0xbfe0ff, size: 0.16, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    geo.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(new Float32Array(N_SPARKS * 3).fill(-999), 3),
+    );
+    const mat = new THREE.PointsMaterial({
+      color: 0xbfe0ff,
+      size: 0.16,
+      sizeAttenuation: true,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
     const p = new THREE.Points(geo, mat);
     p.frustumCulled = false;
     return p;
@@ -280,7 +365,15 @@ export function Rain() {
       arr.set([x, y, z, x + 0.05, y - 0.7, z], i * 6);
     }
     geo.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
-    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xb8c8d8, transparent: true, opacity: 0.35, fog: false }));
+    const l = new THREE.LineSegments(
+      geo,
+      new THREE.LineBasicMaterial({
+        color: 0xb8c8d8,
+        transparent: true,
+        opacity: 0.35,
+        fog: false,
+      }),
+    );
     l.frustumCulled = false;
     return l;
   }, []);
@@ -288,7 +381,8 @@ export function Rain() {
     lines.visible = getUi().weather === "rain";
     if (!lines.visible) return;
     const dt = Math.min(delta, 0.05);
-    const arr = (lines.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
+    const arr = (lines.geometry.getAttribute("position") as THREE.BufferAttribute)
+      .array as Float32Array;
     for (let i = 0; i < N_RAIN; i++) {
       let y = (arr[i * 6 + 1] ?? 0) - 26 * dt;
       if (y < 0) y += 30;

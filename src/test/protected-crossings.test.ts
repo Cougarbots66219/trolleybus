@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import {
+  CLEAR_TIME,
+  GREEN,
+  LEFT_TIME,
+  SIGNAL_CYCLE,
+  VEHICLE_HALF,
+  WALK_TIME,
+  movementState,
+  pedestrianMayStart,
+  pedestrianState,
+  protectedAt,
+  signalOffset,
+} from "@/game/sim/signals";
+import { AVENUES, STREETS } from "@/game/sim/world";
+import { roadMarkings } from "@/game/sim/roadmarkings";
+
+const av = AVENUES.find((a) => a.w >= 24)!;
+const st = STREETS.find((s) => s.w >= 24)!;
+describe("protected turns and citywide crossings", () => {
+  it("provides protected left turns at selected trunk crossings, not everywhere", () => {
+    expect(protectedAt(av.c, st.c)).toBe(true);
+    const narrow = AVENUES.find((a) => a.w < 24)!;
+    expect(protectedAt(narrow.c, st.c)).toBe(false);
+    const offset = signalOffset(av.c, st.c);
+    expect(movementState(1 - offset, av.c, st.c, true, true)).toBe(GREEN);
+    expect(movementState(LEFT_TIME + CLEAR_TIME + 1 - offset, av.c, st.c, true, true)).not.toBe(
+      GREEN,
+    );
+  });
+  it("keeps straight traffic and pedestrians red during a protected left turn", () => {
+    const off = signalOffset(av.c, st.c);
+    for (let t = 0; t < SIGNAL_CYCLE; t += 0.25) {
+      for (const axis of [true, false]) {
+        if (movementState(t - off, av.c, st.c, axis, true) !== GREEN) continue;
+        expect(movementState(t - off, av.c, st.c, true)).not.toBe(GREEN);
+        expect(movementState(t - off, av.c, st.c, false)).not.toBe(GREEN);
+        expect(pedestrianState(t - off, off)).not.toBe(GREEN);
+      }
+    }
+  });
+  it("gives pedestrians an exclusive walk phase with no vehicle green", () => {
+    const off = signalOffset(av.c, st.c);
+    for (let t = 0; t < SIGNAL_CYCLE; t += 0.25) {
+      if (pedestrianState(t - off, off) !== GREEN) continue;
+      for (const axis of [true, false])
+        for (const left of [true, false])
+          expect(movementState(t - off, av.c, st.c, axis, left)).not.toBe(GREEN);
+    }
+    expect(pedestrianState(2 * VEHICLE_HALF - off + 1, off)).toBe(GREEN);
+    expect(pedestrianMayStart(2 * VEHICLE_HALF - off, off, 20)).toBe(true);
+    expect(pedestrianMayStart(2 * VEHICLE_HALF + WALK_TIME - off - 2, off, 20)).toBe(false);
+  });
+  it("marks crosswalks on both sides of narrow as well as wide roads", () => {
+    const narrow = AVENUES.find((a) => a.w < 16)!;
+    const street = STREETS.find((s) => s.w < 16)!;
+    const marks = roadMarkings();
+    for (const side of [-1, 1])
+      expect(
+        marks.some(
+          (m) =>
+            Math.abs(m.z - (street.c + side * (street.w / 2 + 1.5))) < 0.01 &&
+            Math.abs(m.x - narrow.c) < narrow.w / 2 &&
+            m.d === 2.5,
+        ),
+      ).toBe(true);
+  });
+});

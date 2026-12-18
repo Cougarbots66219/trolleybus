@@ -4,7 +4,7 @@ import { type Bulb, bulbDepth, stopBulb } from "./bulbs";
 import { type Edge, type Kind, type Network, type Pt, type Sample, pointAt } from "./network";
 import { GRID_AVENUES, GRID_STREETS, LINE_SHAPES, type LineShape } from "./routes";
 import { crossStreets } from "./streets";
-import { SHELTERS } from "./world";
+import { AVENUES, STREETS, SHELTERS } from "./world";
 
 export interface Stop {
   /** position in its line's stop list */
@@ -18,6 +18,10 @@ export interface Stop {
   dirZ: number;
   /** metres from the lane centre to the kerb the bus pulls up to: the face of the stop's bulge-out */
   curb: number;
+  /** Only terminals and shared transfer stops have a kerb extension. */
+  bulgeOut: boolean;
+  /** Off-street boarding bay, absent at ordinary street stops. */
+  transitBay?: string;
   edge: number;
   s: number;
   shelter: boolean;
@@ -53,14 +57,20 @@ function headingBetween(a: Pt, b: Pt): number {
 
 /** One round trip of a line as a list of edges, with the number of the last corner passed before each. */
 function walk(net: Network, def: LineShape): { path: number[]; legs: number[] } {
-  const corners: Pt[] = def.corners.map(([a, s]) => ({ x: GRID_AVENUES[a]?.c ?? 0, z: GRID_STREETS[s]?.c ?? 0 }));
+  const corners: Pt[] = def.corners.map(([a, s]) => ({
+    x: GRID_AVENUES[a]?.c ?? 0,
+    z: GRID_STREETS[s]?.c ?? 0,
+  }));
   const n = corners.length;
   const corner = (k: number): Pt => corners[((k % n) + n) % n] ?? { x: 0, z: 0 };
-  const junctionAt = (p: Pt) => net.junctions.findIndex((j) => Math.abs(j.x - p.x) < 0.5 && Math.abs(j.z - p.z) < 0.5);
+  const junctionAt = (p: Pt) =>
+    net.junctions.findIndex((j) => Math.abs(j.x - p.x) < 0.5 && Math.abs(j.z - p.z) < 0.5);
   const junctionBefore = (e: Edge) => net.edges[net.nodes[e.from]?.inn[0] ?? -1]?.junction ?? -1;
   const j0 = junctionAt(corner(0));
   const h0 = headingBetween(corner(0), corner(1));
-  const start = net.edges.find((e) => e.kind === "lane" && e.heading === h0 && junctionBefore(e) === j0);
+  const start = net.edges.find(
+    (e) => e.kind === "lane" && e.heading === h0 && junctionBefore(e) === j0,
+  );
   if (!start) throw new Error(`line ${def.id}: no wire leaves its first corner`);
   const path: number[] = [];
   const legs: number[] = [];
@@ -105,10 +115,37 @@ function laneStop(e: Edge): { s: number; shelter: boolean } {
   for (const sh of SHELTERS) {
     const along = (sh.x - a.x) * tmp.tx + (sh.z - a.z) * tmp.tz;
     const right = (sh.x - a.x) * -tmp.tz + (sh.z - a.z) * tmp.tx;
-    if (along < 16 || along > e.len - 14 || right < e.curb || right > e.curb + 4 || Math.abs(along - s) > 45) continue;
+    if (
+      along < 16 ||
+      along > e.len - 14 ||
+      right < e.curb ||
+      right > e.curb + 4 ||
+      Math.abs(along - s) > 45
+    )
+      continue;
     if (best === undefined || Math.abs(along - s) < Math.abs(best - s)) best = along;
   }
-  return best === undefined ? { s, shelter: false } : { s: best, shelter: true };
+  // The wire graph omits narrow side streets: a midpoint can otherwise put a platform across one.
+  const preferred = best ?? s;
+  const ranges: [number, number][] = [[19, e.len - 8]];
+  for (const road of e.heading % 2 === 0 ? STREETS : AVENUES) {
+    const along = e.heading % 2 === 0 ? (road.c - a.z) * tmp.tz : (road.c - a.x) * tmp.tx;
+    const lo = along - road.w / 2 - 8,
+      hi = along + road.w / 2 + 19;
+    for (let i = ranges.length - 1; i >= 0; i--) {
+      const r = ranges[i];
+      if (!r || hi <= r[0] || lo >= r[1]) continue;
+      ranges.splice(i, 1);
+      if (lo > r[0]) ranges.push([r[0], lo]);
+      if (hi < r[1]) ranges.push([hi, r[1]]);
+    }
+  }
+  const candidates = ranges
+    .filter(([lo, hi]) => hi >= lo)
+    .map(([lo, hi]) => Math.max(lo, Math.min(hi, preferred)));
+  const safe = candidates.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred))[0];
+  if (safe === undefined) throw new Error(`No safe boarding location on lane ${e.id}`);
+  return { s: safe, shelter: best !== undefined && Math.abs(safe - best) < 0.01 };
 }
 
 interface Spot {
@@ -126,7 +163,8 @@ function stopSpots(net: Network, path: number[], legs: number[], shape: LineShap
     const e = net.edges[id];
     if (!e) return;
     const leg = legs[i] ?? 0;
-    if (e.kind === "lane" && e.len >= MIN_STOP_LANE && !shape.quiet.includes(leg)) spots.push({ edge: e, at: dist + 0.55 * e.len, trip: leg >= shape.half ? 1 : 0 });
+    if (e.kind === "lane" && e.len >= MIN_STOP_LANE && !shape.quiet.includes(leg))
+      spots.push({ edge: e, at: dist + 0.55 * e.len, trip: leg >= shape.half ? 1 : 0 });
     dist += e.len;
   });
   const chosen: Spot[] = [];
@@ -137,7 +175,11 @@ function stopSpots(net: Network, path: number[], legs: number[], shape: LineShap
     list.forEach((sp, n) => {
       if (n === list.length - 1) {
         // the terminal is always the last block of the trip
-        while (picked.length > 1 && sp.at - (picked[picked.length - 1]?.at ?? 0) < STOP_SPACING * 0.6) picked.pop();
+        while (
+          picked.length > 1 &&
+          sp.at - (picked[picked.length - 1]?.at ?? 0) < STOP_SPACING * 0.6
+        )
+          picked.pop();
         picked.push(sp);
       } else if (sp.at - last >= STOP_SPACING) {
         picked.push(sp);
@@ -167,7 +209,8 @@ export function buildLines(net: Network): { lines: Line[]; allStops: Stop[]; sto
         z: tmp.z,
         dirX: tmp.tx,
         dirZ: tmp.tz,
-        curb: e.curb - bulbDepth(e.curb),
+        curb: e.curb,
+        bulgeOut: false,
         edge: e.id,
         s: st.s,
         shelter: st.shelter,
@@ -183,7 +226,13 @@ export function buildLines(net: Network): { lines: Line[]; allStops: Stop[]; sto
       if (st) st.terminal = true;
     }
     const def: LineDef = { ...shape, termini: [stops[home]?.name ?? "", stops[far]?.name ?? ""] };
-    lines.push({ def, path, index: new Map(path.map((id, i) => [id, i])), stops, tripEnd: [far, home] });
+    lines.push({
+      def,
+      path,
+      index: new Map(path.map((id, i) => [id, i])),
+      stops,
+      tripEnd: [far, home],
+    });
   }
   // a kerb-side stop shared by two lines is listed once
   const allStops: Stop[] = [];
@@ -195,8 +244,24 @@ export function buildLines(net: Network): { lines: Line[]; allStops: Stop[]; sto
       allStops.push(st);
     }
   }
-  // the sidewalk comes out to the bus at every stop
+  // Terminals and transfer stops merit extensions; ordinary stops keep the model's kerb.
+  const extended = new Set<string>();
+  const calls = new Map<string, number>();
+  for (const line of lines)
+    for (const st of line.stops) {
+      calls.set(st.key, (calls.get(st.key) ?? 0) + 1);
+      if (st.terminal) extended.add(st.key);
+    }
+  for (const [key, count] of calls) if (count > 1) extended.add(key);
+  for (const line of lines)
+    for (const st of line.stops) {
+      const e = net.edges[st.edge];
+      st.bulgeOut = extended.has(st.key) && !!e && bulbDepth(e.curb) >= 0.5;
+      st.curb = e ? e.curb - (st.bulgeOut ? bulbDepth(e.curb) : 0) : st.curb;
+    }
+  // Every copy of a shared stop uses the same physical kerb.
   const stopBulbs = allStops.flatMap((st) => {
+    if (!st.bulgeOut) return [];
     const e = net.edges[st.edge];
     const bulb = e ? stopBulb(e, st.s) : null;
     return bulb ? [bulb] : [];

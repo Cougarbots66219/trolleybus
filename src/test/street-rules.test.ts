@@ -2,7 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import { type BusInput, HALF_WIDTH, lowerPoles, placeOnWire } from "@/game/sim/bus";
 import { BULB_GAP, type Bulb, distanceToBulb } from "@/game/sim/bulbs";
-import { type Game, buildTrafficNetwork, buildWireNetwork, cityBulbs, createGame, mayPassStop, startShift, stepGame } from "@/game/sim/game";
+import {
+  type Game,
+  buildTrafficNetwork,
+  buildWireNetwork,
+  cityBulbs,
+  createGame,
+  mayPassStop,
+  startShift,
+  stepGame,
+  stopDemand,
+} from "@/game/sim/game";
 import { type Network, type Sample, pointAt } from "@/game/sim/network";
 import { GRID_AVENUES, GRID_STREETS, wiredAt } from "@/game/sim/routes";
 import { controlAt, crossingControl, lightAhead, mustStop } from "@/game/sim/signals";
@@ -57,7 +67,13 @@ describe("stoplights and two-way stops", () => {
   function stopSignLane(net: Network) {
     for (const e of net.edges) {
       const j = net.junctions[net.edges[net.nodes[e.to]?.out[0] ?? -1]?.junction ?? -1];
-      if (e.kind === "lane" && e.len > 60 && j && mustStop(controlAt(j.x, j.z), e.heading % 2 === 0)) return { lane: e, junction: j };
+      if (
+        e.kind === "lane" &&
+        e.len > 60 &&
+        j &&
+        mustStop(controlAt(j.x, j.z), e.heading % 2 === 0)
+      )
+        return { lane: e, junction: j };
     }
     throw new Error("no lane leads to a stop sign");
   }
@@ -93,7 +109,8 @@ describe("stoplights and two-way stops", () => {
       for (let t = 0; t < 3; t += DT) stepGame(g, { ...idle, throttle: 1 }, DT);
       expect(g.light?.control).toBe("stop");
       if (halt) {
-        for (let t = 0; t < 20 && (g.light?.dist ?? 99) > 8; t += DT) stepGame(g, { ...idle, throttle: g.bus.v < 3 ? 1 : 0 }, DT);
+        for (let t = 0; t < 20 && (g.light?.dist ?? 99) > 8; t += DT)
+          stepGame(g, { ...idle, throttle: g.bus.v < 3 ? 1 : 0 }, DT);
         for (let t = 0; t < 6; t += DT) stepGame(g, { ...idle, brake: 1 }, DT);
         expect(g.stoppedAtSign).toBe(true);
       }
@@ -119,19 +136,43 @@ describe("sidewalk bulge-outs", () => {
   }
   const clearance = (x: number, z: number) => {
     let best = Infinity;
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const b of cells.get(`${Math.round(x / CELL) + i}:${Math.round(z / CELL) + j}`) ?? []) best = Math.min(best, distanceToBulb(b, x, z));
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const b of cells.get(`${Math.round(x / CELL) + i}:${Math.round(z / CELL) + j}`) ?? [])
+          best = Math.min(best, distanceToBulb(b, x, z));
     return best;
   };
   const closest = (net: Network) => {
     let best = Infinity;
-    for (const e of net.edges) for (let s = 0; s <= e.len; s += 1.5) best = Math.min(best, clearance(pointAt(e, s, tmp).x, tmp.z));
+    for (const e of net.edges)
+      for (let s = 0; s <= e.len; s += 1.5)
+        best = Math.min(best, clearance(pointAt(e, s, tmp).x, tmp.z));
     return best;
   };
 
-  it("stand at every stop and at the corners of two-way stops", () => {
+  it("stand at selected terminal and transfer stops, not every stop", () => {
     const g = createGame(0);
-    expect(bulbs.filter((b) => b.kind === "stop").length).toBe(g.allStops.length);
+    const extended = g.allStops.filter((s) => s.bulgeOut);
+    expect(extended.length).toBeGreaterThan(0);
+    expect(extended.length).toBeLessThan(g.allStops.length / 2);
+    expect(bulbs.filter((b) => b.kind === "stop").length).toBe(extended.length);
+    for (const st of extended) {
+      expect(
+        st.terminal || g.lines.filter((l) => l.stops.some((s) => s.key === st.key)).length > 1,
+      ).toBe(true);
+    }
     expect(bulbs.filter((b) => b.kind === "corner").length).toBeGreaterThan(100);
+  });
+
+  it("uses the original kerb at ordinary stops on every line", () => {
+    const g = createGame(0);
+    for (const l of g.lines)
+      for (const st of l.stops) {
+        const e = g.net.edges[st.edge];
+        if (!e) throw new Error("missing stop lane");
+        if (!st.bulgeOut) expect(st.curb).toBe(e.curb);
+        else expect(st.curb).toBeCloseTo(HALF_WIDTH + BULB_GAP);
+      }
   });
 
   it("leave room for a bus under the wires and for the cars in their lanes", () => {
@@ -141,6 +182,7 @@ describe("sidewalk bulge-outs", () => {
 
   it("bring the kerb out to the bus: a bus that stays under the wires is right at the stop", () => {
     const g = shift();
+    g.activeStop = g.stops.findIndex((s) => s.bulgeOut);
     const st = g.stops[g.activeStop];
     if (!st) throw new Error("no stop");
     placeOnWire(g.bus, g.net, st.edge, st.s - 12);
@@ -182,6 +224,22 @@ describe("training mode", () => {
 });
 
 describe("stop requests", () => {
+  it("leaves a substantial share of stops empty instead of requiring nearly every stop", () => {
+    let skippable = 0;
+    for (let empty = 0; empty < 100; empty++)
+      for (let request = 0; request < 100; request++) {
+        const values = [(empty + 0.5) / 100, 0.5, (request + 0.5) / 100];
+        if (empty < 55) values.splice(1, 1);
+        let at = 0;
+        const demand = stopDemand(false, 10, () => values[at++] ?? 0.5);
+        if (demand.waiting === 0 && !demand.will) skippable++;
+      }
+    expect(skippable).toBe(4125);
+  });
+  it("never generates an alighting request on an empty bus or waiting passengers at the terminal", () => {
+    expect(stopDemand(false, 0, () => 0).will).toBe(false);
+    expect(stopDemand(true, 10, () => 0)).toEqual({ waiting: 0, will: false });
+  });
   function approach(waiting: number, will: boolean) {
     const g = shift();
     const st = g.stops[g.activeStop];
@@ -198,7 +256,8 @@ describe("stop requests", () => {
     const { g, st } = approach(0, false);
     for (let t = 0; t < 1; t += DT) stepGame(g, { ...idle, handbrake: true }, DT);
     expect(mayPassStop(g)).toBe(true);
-    for (let t = 0; t < 40 && g.activeStop === st.id; t += DT) stepGame(g, { ...idle, throttle: g.bus.v < 8 ? 1 : 0 }, DT);
+    for (let t = 0; t < 40 && g.activeStop === st.id; t += DT)
+      stepGame(g, { ...idle, throttle: g.bus.v < 8 ? 1 : 0 }, DT);
     expect(g.activeStop).toBe(st.id + 1);
     expect(g.served).toBe(1);
     expect(g.earnings).toBeGreaterThanOrEqual(20);
@@ -234,9 +293,24 @@ describe("cars turning", () => {
     const car = traffic.cars[0];
     if (!car) throw new Error("no car");
     for (const lane of tnet.edges) {
-      const next = (tnet.nodes[lane.to]?.out ?? []).map((o) => tnet.edges[o]).find((o) => o?.kind === kind);
-      if (lane.kind !== "lane" || lane.len < 90 || !next || traffic.controls[next.junction] !== "signal") continue;
-      Object.assign(car, { edge: lane.id, s: lane.len - 80, v: 8, next: next.id, lat: 0, signal: 0 });
+      const next = (tnet.nodes[lane.to]?.out ?? [])
+        .map((o) => tnet.edges[o])
+        .find((o) => o?.kind === kind);
+      if (
+        lane.kind !== "lane" ||
+        lane.len < 90 ||
+        !next ||
+        traffic.controls[next.junction] !== "signal"
+      )
+        continue;
+      Object.assign(car, {
+        edge: lane.id,
+        s: lane.len - 80,
+        v: 8,
+        next: next.id,
+        lat: 0,
+        signal: 0,
+      });
       const early = { signal: 0, lat: 0 };
       const late = { signal: 0, lat: 0 };
       let side = 0;

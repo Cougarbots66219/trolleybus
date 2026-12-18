@@ -5,7 +5,18 @@ import * as THREE from "three";
 import { DIRS } from "../sim/network";
 import { bulbDepth } from "../sim/bulbs";
 import { GRID_AVENUES, GRID_STREETS, wireOffset } from "../sim/routes";
-import { GREEN_TIME, SIGNAL_CYCLE, YELLOW_TIME, crossingControl, mustStop, signalOffset } from "../sim/signals";
+import {
+  GREEN_TIME,
+  SIGNAL_CYCLE,
+  YELLOW_TIME,
+  LEFT_TIME,
+  CLEAR_TIME,
+  VEHICLE_HALF,
+  protectedAt,
+  crossingControl,
+  mustStop,
+  signalOffset,
+} from "../sim/signals";
 import { TILE_H, TILE_W } from "../sim/world";
 import { getGame, useUi } from "../store";
 import { viewRange } from "../view";
@@ -80,7 +91,12 @@ class LightBuilder {
       const v = (a + 2) % 3;
       for (const s of [-1, 1]) {
         const base = this.pos.length / 3;
-        for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        for (const [su, sv] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ] as const) {
           const p = [0, 0, 0];
           p[a] = (c[a] ?? 0) + s * (h[a] ?? 0);
           p[u] = (c[u] ?? 0) + su * (h[u] ?? 0);
@@ -97,24 +113,52 @@ class LightBuilder {
   }
 
   /** One signal: a post on the far right corner of the crossing, facing traffic that drives in direction `h`. */
-  head(x: number, z: number, h: number, offset: number) {
+  head(x: number, z: number, h: number, offset: number, protectedLeft: boolean) {
     const d = DIRS[h] ?? { x: 0, z: 1 };
     const alongX = d.x !== 0;
     this.box(x, POLE_H / 2, z, 0.07, POLE_H / 2, 0.07, 0.42);
     // the housing hangs on the side of the post that faces the driver
     const hx = x - d.x * 0.2;
     const hz = z - d.z * 0.2;
-    this.box(hx, HEAD_Y, hz, alongX ? HEAD_HALF_D : HEAD_HALF_W, HEAD_HALF_H, alongX ? HEAD_HALF_W : HEAD_HALF_D, 0.05);
+    this.box(
+      hx,
+      HEAD_Y,
+      hz,
+      alongX ? HEAD_HALF_D : HEAD_HALF_W,
+      HEAD_HALF_H,
+      alongX ? HEAD_HALF_W : HEAD_HALF_D,
+      0.05,
+    );
     const fx = hx - d.x * (HEAD_HALF_D + 0.02);
     const fz = hz - d.z * (HEAD_HALF_D + 0.02);
     // across the face of the housing
     const rx = -d.z;
     const rz = d.x;
-    for (let lamp = 0; lamp < 3; lamp++) {
-      const y = HEAD_Y + (1 - lamp) * LAMP_STEP;
+    if (protectedLeft)
+      this.box(
+        hx + rx * 0.85,
+        HEAD_Y,
+        hz + rz * 0.85,
+        alongX ? HEAD_HALF_D : HEAD_HALF_W,
+        HEAD_HALF_H,
+        alongX ? HEAD_HALF_W : HEAD_HALF_D,
+        0.05,
+      );
+    for (let lamp = 0; lamp < (protectedLeft ? 6 : 3); lamp++) {
+      const arrow = lamp >= 3;
+      const y = HEAD_Y + (1 - (lamp % 3)) * LAMP_STEP;
       const base = this.lampPos.length / 3;
-      for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-        this.lampPos.push(fx + rx * su * LAMP_HALF, y + sv * LAMP_HALF, fz + rz * su * LAMP_HALF);
+      for (const [su, sv] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ] as const) {
+        this.lampPos.push(
+          fx + rx * (su * LAMP_HALF + (arrow ? 0.85 : 0)),
+          y + sv * LAMP_HALF,
+          fz + rz * (su * LAMP_HALF + (arrow ? 0.85 : 0)),
+        );
         this.lampUv.push((su + 1) / 2, (sv + 1) / 2);
         // which lamp (0 red, 1 yellow, 2 green), which way it controls (0 avenue, 1 street), when its cycle starts
         this.lampInfo.push(lamp, alongX ? 1 : 0, offset);
@@ -131,12 +175,29 @@ class LightBuilder {
     const fx = x - d.x * 0.09;
     const fz = z - d.z * 0.09;
     // the grey back of the plate
-    this.box(x - d.x * 0.06, SIGN_Y, z - d.z * 0.06, alongX ? 0.015 : 0.3, 0.3, alongX ? 0.3 : 0.015, 0.5);
+    this.box(
+      x - d.x * 0.06,
+      SIGN_Y,
+      z - d.z * 0.06,
+      alongX ? 0.015 : 0.3,
+      0.3,
+      alongX ? 0.3 : 0.015,
+      0.5,
+    );
     const rx = -d.z;
     const rz = d.x;
     const base = this.signPos.length / 3;
-    for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-      this.signPos.push(fx + rx * su * SIGN_HALF, SIGN_Y + sv * SIGN_HALF, fz + rz * su * SIGN_HALF);
+    for (const [su, sv] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ] as const) {
+      this.signPos.push(
+        fx + rx * su * SIGN_HALF,
+        SIGN_Y + sv * SIGN_HALF,
+        fz + rz * su * SIGN_HALF,
+      );
       this.signNor.push(-d.x, 0, -d.z);
       this.signUv.push((su + 1) / 2, (sv + 1) / 2);
     }
@@ -182,10 +243,12 @@ varying float vLamp;
 void main() {
   vUv = uv;
   vLamp = aLamp.x;
-  float t = mod(uTime + aLamp.z + aLamp.y * ${(SIGNAL_CYCLE / 2).toFixed(3)}, ${SIGNAL_CYCLE.toFixed(3)});
-  float state = t < ${GREEN_TIME.toFixed(3)} ? 2.0 : (t < ${(GREEN_TIME + YELLOW_TIME).toFixed(3)} ? 1.0 : 0.0);
+  float t = mod(uTime + aLamp.z, ${SIGNAL_CYCLE.toFixed(3)}) - aLamp.y * ${VEHICLE_HALF.toFixed(3)};
+  float start = ${(LEFT_TIME + CLEAR_TIME).toFixed(3)};
+  float state = t >= start && t < start + ${GREEN_TIME.toFixed(3)} ? 2.0 : (t >= start + ${GREEN_TIME.toFixed(3)} && t < start + ${(GREEN_TIME + YELLOW_TIME).toFixed(3)} ? 1.0 : 0.0);
+  if (aLamp.x > 2.5) state = t >= 0.0 && t < ${LEFT_TIME.toFixed(3)} ? 2.0 : 0.0;
   // lamp 0 is red and shows in state 0, lamp 2 is green and shows in state 2
-  vLit = abs(state - aLamp.x) < 0.5 ? 1.0 : 0.0;
+  vLit = abs(state - mod(aLamp.x, 3.0)) < 0.5 ? 1.0 : 0.0;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -198,7 +261,13 @@ varying float vLamp;
 void main() {
   vec2 c = vUv - 0.5;
   if (dot(c, c) > 0.25) discard;
-  vec3 tint = vLamp < 0.5 ? vec3(1.0, 0.05, 0.03) : (vLamp < 1.5 ? vec3(1.0, 0.55, 0.02) : vec3(0.05, 1.0, 0.35));
+  if (vLamp > 2.5) {
+    bool shaft = abs(c.y) < 0.09 && c.x > -0.15 && c.x < 0.32;
+    bool tip = c.x < -0.03 && c.x > -0.36 && abs(c.y) < (c.x + 0.36) * 0.95;
+    if (!shaft && !tip) discard;
+  }
+  float lamp = mod(vLamp, 3.0);
+  vec3 tint = lamp < 0.5 ? vec3(1.0, 0.05, 0.03) : (lamp < 1.5 ? vec3(1.0, 0.55, 0.02) : vec3(0.05, 1.0, 0.35));
   gl_FragColor = vec4(tint * mix(0.03, 1.5, vLit), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -210,8 +279,18 @@ export function StopLights() {
   const { weather, quality } = useUi();
   const { chunks, bodyMat, lampMat, signMat, signTexture } = useMemo(() => {
     const signTexture = makeStopSign();
-    const signMat = new THREE.MeshStandardMaterial({ map: signTexture, alphaTest: 0.5, roughness: 0.6, side: THREE.DoubleSide });
-    const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
+    const signMat = new THREE.MeshStandardMaterial({
+      map: signTexture,
+      alphaTest: 0.5,
+      roughness: 0.6,
+      side: THREE.DoubleSide,
+    });
+    const bodyMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.55,
+      metalness: 0.3,
+      side: THREE.DoubleSide,
+    });
     const lampMat = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),
       vertexShader: LAMP_VERTEX,
@@ -247,7 +326,13 @@ export function StopLights() {
           }
           const along = cross.w / 2 + POST_ALONG;
           const side = road.w / 2 + POST_BACK;
-          chunk.b.head(a.c + d.x * along - d.z * side, s.c + d.z * along + d.x * side, h, offset);
+          chunk.b.head(
+            a.c + d.x * along - d.z * side,
+            s.c + d.z * along + d.x * side,
+            h,
+            offset,
+            protectedAt(a.c, s.c),
+          );
         }
       }
     }

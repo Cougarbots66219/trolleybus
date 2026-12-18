@@ -4,6 +4,7 @@ import { CURVE_WARN_SPEED } from "./bus";
 import { type Game, mayPassStop, stopNeeded } from "./game";
 import { RED, YELLOW } from "./signals";
 import { NAMED_AVENUES, NAMED_STREETS, nearestRoad } from "./streets";
+import { type Units, speedValue, speedUnit } from "./units";
 
 export interface Cue {
   /** changes when the instruction changes, so each one is spoken once */
@@ -23,8 +24,6 @@ export const TURN_NOW = 14;
 const HAZARD_NEAR = 45;
 
 const FT = 3.28084;
-const MPH = 2.23694;
-const feet = (m: number) => `${Math.max(10, Math.round((m * FT) / 10) * 10)} feet`;
 
 /** The road the next turn on the way leads onto. */
 function turnOnto(g: Game): string {
@@ -36,14 +35,30 @@ function turnOnto(g: Game): string {
   const turn = g.net.edges[edges[k] ?? -1];
   const end = turn?.pts[turn.pts.length - 1];
   if (!turn || !end) return "";
+  if (turn.junction === -1)
+    return `the transit center, Bay ${g.stops[g.activeStop]?.transitBay ?? "exit"}`;
   // a quarter turn off an avenue leads onto a street, and the other way round
-  return (turn.heading % 2 === 0 ? nearestRoad(NAMED_STREETS, end.z) : nearestRoad(NAMED_AVENUES, end.x))?.name ?? "";
+  return (
+    (turn.heading % 2 === 0 ? nearestRoad(NAMED_STREETS, end.z) : nearestRoad(NAMED_AVENUES, end.x))
+      ?.name ?? ""
+  );
 }
 
-const cue = (key: string, arrow: Cue["arrow"], title: string, detail: string, urgent = false, say = `${title}. ${detail}`): Cue => ({ key, arrow, title, detail, say, urgent });
+const cue = (
+  key: string,
+  arrow: Cue["arrow"],
+  title: string,
+  detail: string,
+  urgent = false,
+  say = `${title}. ${detail}`,
+): Cue => ({ key, arrow, title, detail, say, urgent });
 
 /** What the instructor would say right now; null when no shift is being driven. */
-export function trainingCue(g: Game): Cue | null {
+export function trainingCue(g: Game, units: Units = "metric"): Cue | null {
+  const feet = (m: number) =>
+    units === "metric"
+      ? `${Math.max(5, Math.round(m / 5) * 5)} metres`
+      : `${Math.max(10, Math.round((m * FT) / 10) * 10)} feet`;
   if (g.phase !== "driving") return null;
   const b = g.bus;
   const nav = g.nav;
@@ -52,25 +67,75 @@ export function trainingCue(g: Game): Cue | null {
 
   if (b.pole.state === "flying" || b.pole.state === "retrieved") {
     return stopped
-      ? cue("restring", "stop", "Restring the poles", "Press R to swing the poles back onto the wire.", true)
-      : cue("dewired", "stop", "Poles are off the wire", "Brake to a halt under the wires, then press R.", true);
+      ? cue(
+          "restring",
+          "stop",
+          "Restring the poles",
+          "Press R to swing the poles back onto the wire.",
+          true,
+        )
+      : cue(
+          "dewired",
+          "stop",
+          "Poles are off the wire",
+          "Brake to a halt under the wires, then press R.",
+          true,
+        );
   }
-  if (b.pole.state === "restring") return cue("restringing", "stop", "Restringing", "Hold still until the poles are back on the wire.");
-  if (g.service.state === "done" && b.doorsOpen) return cue("close", "straight", "Close the doors", "Everyone is aboard. Press F, then pull away.");
-  if (b.doorsOpen) return cue("loading", "stop", "Wait for the passengers", "Keep the bus still while they get on and off.");
+  if (b.pole.state === "restring")
+    return cue(
+      "restringing",
+      "stop",
+      "Restringing",
+      "Hold still until the poles are back on the wire.",
+    );
+  if (g.service.state === "done" && b.doorsOpen)
+    return cue(
+      "close",
+      "straight",
+      "Close the doors",
+      "Everyone is aboard. Press F, then pull away.",
+    );
+  if (b.doorsOpen)
+    return cue(
+      "loading",
+      "stop",
+      "Wait for the passengers",
+      "Keep the bus still while they get on and off.",
+    );
   if (g.inZone) {
     return stopped
       ? cue("open", "stop", "Open the doors", "You are at the stop. Press F.", true)
       : cue("halt", "stop", "Stop here", "You are at the stop. Brake to a halt.", true);
   }
-  if (b.gear === 0 && stopped) return cue("gear", "straight", "Shift to drive", "The bus is in neutral. Press X for D.");
-  if (nav.offWire) return cue("offwire", "straight", "Get back under the wires", "Head for a wired street, shown in blue on the map.");
+  if (b.gear === 0 && stopped)
+    return cue("gear", "straight", "Shift to drive", "The bus is in neutral. Press X for D.");
+  if (nav.offWire)
+    return cue(
+      "offwire",
+      "straight",
+      "Get back under the wires",
+      "Head for a wired street, shown in blue on the map.",
+    );
 
   const light = g.light;
   if (light && light.dist < HAZARD_NEAR && b.v > 0.5) {
-    if (light.control === "stop" && !g.stoppedAtSign) return cue("stopsign", "stop", "Stop sign ahead", "Stop at the corner, then go when the way is clear.", true);
+    if (light.control === "stop" && !g.stoppedAtSign)
+      return cue(
+        "stopsign",
+        "stop",
+        "Stop sign ahead",
+        "Stop at the corner, then go when the way is clear.",
+        true,
+      );
     if (light.control === "signal" && (light.state === RED || light.state === YELLOW)) {
-      return cue("redlight", "stop", light.state === RED ? "Red light ahead" : "Yellow light ahead", "Stop before the crossing and wait for green.", true);
+      return cue(
+        "redlight",
+        "stop",
+        light.state === RED ? "Red light ahead" : "Yellow light ahead",
+        "Stop before the crossing and wait for green.",
+        true,
+      );
     }
   }
 
@@ -82,27 +147,122 @@ export function trainingCue(g: Game): Cue | null {
     const road = onto ? ` onto ${onto}` : "";
     const d = nav.nextDist;
     const signalled = b.signal === (kind === "left" ? -1 : 1);
-    const slow = Math.round(CURVE_WARN_SPEED * MPH);
-    if (d < TURN_NOW) return cue(`now-${kind}`, kind, `Turn ${SIDE} now`, `Steer ${kind}${road} and follow the wires. Stay under ${slow} mph.`, true, `Turn ${kind} now${road}.`);
+    const slow = speedValue(CURVE_WARN_SPEED, units);
+    const unit = speedUnit(units);
+    if (d < TURN_NOW)
+      return cue(
+        `now-${kind}`,
+        kind,
+        `Turn ${SIDE} now`,
+        `Steer ${kind}${road} and follow the wires. Stay under ${slow} ${unit}.`,
+        true,
+        `Turn ${kind} now${road}.`,
+      );
     if (d < TURN_SIGNAL) {
-      if (!signalled) return cue(`signal-${kind}`, kind, `Signal ${SIDE} now`, `Press ${key}: the signal sets the wire switch for the ${kind} turn in ${feet(d)}.`, true, `Signal ${kind} now. Press ${key}.`);
-      if (Math.abs(b.v) > CURVE_WARN_SPEED) return cue(`slow-${kind}`, kind, `Slow down for the ${SIDE} turn`, `Brake to ${slow} mph before the wire bends, in ${feet(d)}.`, true, `Slow down to ${slow} miles an hour for the turn.`);
-      return cue(`ready-${kind}`, kind, `${SIDE} turn in ${feet(d)}`, `The switch is set. Start steering ${kind}${road} when the wire bends.`, false, `Good. Get ready to turn ${kind}${road}.`);
+      if (!signalled)
+        return cue(
+          `signal-${kind}`,
+          kind,
+          `Signal ${SIDE} now`,
+          `Press ${key}: the signal sets the wire switch for the ${kind} turn in ${feet(d)}.`,
+          true,
+          `Signal ${kind} now. Press ${key}.`,
+        );
+      if (Math.abs(b.v) > CURVE_WARN_SPEED)
+        return cue(
+          `slow-${kind}`,
+          kind,
+          `Slow down for the ${SIDE} turn`,
+          `Brake to ${slow} ${unit} before the wire bends, in ${feet(d)}.`,
+          true,
+          `Slow down to ${slow} ${units === "metric" ? "kilometres" : "miles"} an hour for the turn.`,
+        );
+      return cue(
+        `ready-${kind}`,
+        kind,
+        `${SIDE} turn in ${feet(d)}`,
+        `The switch is set. Start steering ${kind}${road} when the wire bends.`,
+        false,
+        `Good. Get ready to turn ${kind}${road}.`,
+      );
     }
-    if (d < TURN_AHEAD) return cue(`ahead-${kind}`, kind, `${SIDE} turn ahead`, `In ${feet(d)}${road}. Ease off and get ready to signal ${kind} (${key}).`, false, `${kind === "left" ? "Left" : "Right"} turn coming up${road}.`);
+    if (d < TURN_AHEAD)
+      return cue(
+        `ahead-${kind}`,
+        kind,
+        `${SIDE} turn ahead`,
+        `In ${feet(d)}${road}. Ease off and get ready to signal ${kind} (${key}).`,
+        false,
+        `${kind === "left" ? "Left" : "Right"} turn coming up${road}.`,
+      );
   }
   if (b.signal !== 0 && !(kind === "left" || kind === "right")) {
-    return cue("cancel", "straight", "Turn the signal off", `Press ${b.signal === -1 ? "Q" : "E"} again, or the next wire switch will throw the poles the wrong way.`, nav.switchDist < TURN_SIGNAL);
+    return cue(
+      "cancel",
+      "straight",
+      "Turn the signal off",
+      `Press ${b.signal === -1 ? "Q" : "E"} again, or the next wire switch will throw the poles the wrong way.`,
+      nav.switchDist < TURN_SIGNAL,
+    );
   }
   if (b.signal !== 0 && nav.nextDist >= TURN_AHEAD) {
-    return cue("cancel", "straight", "Turn the signal off", `Press ${b.signal === -1 ? "Q" : "E"} again: the next turn is still far away.`);
+    return cue(
+      "cancel",
+      "straight",
+      "Turn the signal off",
+      `Press ${b.signal === -1 ? "Q" : "E"} again: the next turn is still far away.`,
+    );
   }
-  if (kind === "straight" && nav.nextDist < TURN_SIGNAL) return cue("straight", "straight", "Straight on", "Keep the signals off and stay under the wires through the crossing.", false, "Straight on at this crossing.");
+  if (kind === "straight" && nav.nextDist < TURN_SIGNAL)
+    return cue(
+      "straight",
+      "straight",
+      "Straight on",
+      "Keep the signals off and stay under the wires through the crossing.",
+      false,
+      "Straight on at this crossing.",
+    );
   if (!kind && nav.path && stop) {
-    if (mayPassStop(g)) return cue("pass", "straight", "No need to stop", `Nobody is waiting at ${stop.name} and nobody rang the bell. Drive straight past.`, false, "Nobody for this stop. Drive straight past.");
-    if (nav.path.dist < 130 && stopNeeded(g) && g.request.rung) return cue("stop-bell", "stop", "Stop requested", `${stop.name}, ahead on the right. Brake gently and pull up at the marker.`, false, `Stop requested. ${stop.name} is ahead on the right.`);
-    if (nav.path.dist < 130) return cue("stop-near", "stop", "Stop ahead on the right", `${stop.name}. Brake gently and pull up at the marker.`, false, `Your stop is ahead on the right: ${stop.name}.`);
-    return cue("stop-far", "straight", "Straight on to the stop", `${stop.name} is ahead on this road. No turns before it.`, false, `Carry straight on to ${stop.name}.`);
+    if (mayPassStop(g))
+      return cue(
+        "pass",
+        "straight",
+        "No need to stop",
+        `Nobody is waiting at ${stop.name} and nobody rang the bell. Drive straight past.`,
+        false,
+        "Nobody for this stop. Drive straight past.",
+      );
+    if (nav.path.dist < 130 && stopNeeded(g) && g.request.rung)
+      return cue(
+        "stop-bell",
+        "stop",
+        "Stop requested",
+        `${stop.name}, ahead on the right. Brake gently and pull up at the marker.`,
+        false,
+        `Stop requested. ${stop.name} is ahead on the right.`,
+      );
+    if (nav.path.dist < 130)
+      return cue(
+        "stop-near",
+        "stop",
+        "Stop ahead on the right",
+        `${stop.name}. Brake gently and pull up at the marker.`,
+        false,
+        `Your stop is ahead on the right: ${stop.name}.`,
+      );
+    return cue(
+      "stop-far",
+      "straight",
+      "Straight on to the stop",
+      `${stop.name} is ahead on this road. No turns before it.`,
+      false,
+      `Carry straight on to ${stop.name}.`,
+    );
   }
-  return cue("follow", "straight", "Follow the wires", "Stay in your lane, under the wires. I will tell you when to turn.");
+  return cue(
+    "follow",
+    "straight",
+    "Follow the wires",
+    "Stay in your lane, under the wires. I will tell you when to turn.",
+  );
 }

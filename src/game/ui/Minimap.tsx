@@ -38,11 +38,17 @@ export function Minimap() {
         for (const id of ids) {
           const e = g.net.edges[id];
           if (!e) continue;
-          e.pts.forEach((p, i) => (i === 0 ? ctx.moveTo(X(p.x), Z(p.z)) : ctx.lineTo(X(p.x), Z(p.z))));
+          e.pts.forEach((p, i) =>
+            i === 0 ? ctx.moveTo(X(p.x), Z(p.z)) : ctx.lineTo(X(p.x), Z(p.z)),
+          );
         }
         ctx.stroke();
       };
-      stroke(g.net.edges.map((e) => e.id), col("--muted-foreground"), 0.6);
+      stroke(
+        g.net.edges.map((e) => e.id),
+        col("--muted-foreground"),
+        0.6,
+      );
       // the line being driven stands out from the rest of the wires
       stroke(g.lines[g.line]?.path ?? [], col("--line"), 1.6);
       if (g.nav.path) stroke(g.nav.path.edges, col("--primary"), 2.2);
@@ -58,6 +64,13 @@ export function Minimap() {
           ctx.stroke();
         }
       }
+      const hub = g.terminal.site;
+      const hx = X((hub.minX + hub.maxX) / 2),
+        hz = Z((hub.minZ + hub.maxZ) / 2);
+      ctx.fillStyle = col("--primary");
+      ctx.fillRect(hx - 3, hz - 3, 6, 6);
+      ctx.font = "bold 8px sans-serif";
+      ctx.fillText("TC", hx + 5, hz + 3);
       const b = g.bus;
       const fx = Math.sin(b.heading);
       const fz = Math.cos(b.heading);
@@ -77,5 +90,12 @@ export function Minimap() {
     const id = window.setInterval(draw, 150);
     return () => window.clearInterval(id);
   }, []);
-  return <canvas ref={ref} style={{ width: W, height: H }} className="block rounded-md" aria-label="City map" />;
+  return (
+    <canvas
+      ref={ref}
+      style={{ width: W, height: H }}
+      className="block rounded-md"
+      aria-label="City map"
+    />
+  );
 }

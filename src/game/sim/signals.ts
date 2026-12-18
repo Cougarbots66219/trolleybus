@@ -9,7 +9,10 @@ export const GREEN_TIME = 14;
 export const YELLOW_TIME = 3;
 /** Both ways show red for a moment so the crossing can clear. */
 export const CLEAR_TIME = 1.5;
-export const SIGNAL_CYCLE = 2 * (GREEN_TIME + YELLOW_TIME + CLEAR_TIME);
+export const LEFT_TIME = 6;
+export const WALK_TIME = 26;
+export const VEHICLE_HALF = LEFT_TIME + CLEAR_TIME + GREEN_TIME + YELLOW_TIME + CLEAR_TIME;
+export const SIGNAL_CYCLE = 2 * VEHICLE_HALF + WALK_TIME + CLEAR_TIME;
 
 export const RED = 0;
 export const YELLOW = 1;
@@ -24,8 +27,43 @@ export function signalOffset(x: number, z: number): number {
 
 /** What a light shows to traffic on the avenue (north-south) or on the street (east-west). */
 export function signalState(clock: number, offset: number, alongAvenue: boolean): Light {
-  const t = (((clock + offset + (alongAvenue ? 0 : SIGNAL_CYCLE / 2)) % SIGNAL_CYCLE) + SIGNAL_CYCLE) % SIGNAL_CYCLE;
-  return t < GREEN_TIME ? GREEN : t < GREEN_TIME + YELLOW_TIME ? YELLOW : RED;
+  const t = cycleTime(clock, offset) - (alongAvenue ? 0 : VEHICLE_HALF);
+  const start = LEFT_TIME + CLEAR_TIME;
+  return t >= start && t < start + GREEN_TIME
+    ? GREEN
+    : t >= start + GREEN_TIME && t < start + GREEN_TIME + YELLOW_TIME
+      ? YELLOW
+      : RED;
+}
+
+const cycleTime = (clock: number, offset: number) =>
+  (((clock + offset) % SIGNAL_CYCLE) + SIGNAL_CYCLE) % SIGNAL_CYCLE;
+/** Dedicated walk phase: no vehicles have green, including protected turns. */
+export const pedestrianState = (clock: number, offset: number): Light => {
+  const t = cycleTime(clock, offset);
+  return t >= 2 * VEHICLE_HALF && t < 2 * VEHICLE_HALF + WALK_TIME ? GREEN : RED;
+};
+export const pedestrianMayStart = (clock: number, offset: number, crossingSeconds: number) => {
+  const t = cycleTime(clock, offset) - 2 * VEHICLE_HALF;
+  return t >= 0 && t + crossingSeconds + 0.5 < WALK_TIME;
+};
+/** Protected left arrows at crossings of two 24-metre trunk roads. */
+export const protectedAt = (x: number, z: number) =>
+  GRID_AVENUES.some((a) => Math.abs(a.c - x) < 0.1 && a.w >= 24) &&
+  GRID_STREETS.some((s) => Math.abs(s.c - z) < 0.1 && s.w >= 24);
+export function movementState(
+  clock: number,
+  x: number,
+  z: number,
+  alongAvenue: boolean,
+  left = false,
+): Light {
+  const offset = signalOffset(x, z);
+  if (left && protectedAt(x, z)) {
+    const t = cycleTime(clock, offset) - (alongAvenue ? 0 : VEHICLE_HALF);
+    return t >= 0 && t < LEFT_TIME ? GREEN : RED;
+  }
+  return signalState(clock, offset, alongAvenue);
 }
 
 /** "signal": a stoplight. Otherwise a two-way stop, named after the road whose traffic has the stop signs. */
@@ -38,7 +76,8 @@ export function crossingControl(i: number, j: number): Control {
   const av = GRID_AVENUES[i];
   const st = GRID_STREETS[j];
   const wired = wiredAt(i, j);
-  if ((wired.avenue && wired.street) || ((av?.w ?? 0) >= TRUNK && (st?.w ?? 0) >= TRUNK)) return "signal";
+  if ((wired.avenue && wired.street) || ((av?.w ?? 0) >= TRUNK && (st?.w ?? 0) >= TRUNK))
+    return "signal";
   if (wired.avenue) return "streetStops";
   if (wired.street) return "avenueStops";
   // no bus route here: the narrower road gives way
@@ -47,13 +86,16 @@ export function crossingControl(i: number, j: number): Control {
 
 const spot = (x: number, z: number) => `${Math.round(x)}:${Math.round(z)}`;
 const controls = new Map<string, Control>();
-GRID_AVENUES.forEach((a, i) => GRID_STREETS.forEach((s, j) => controls.set(spot(a.c, s.c), crossingControl(i, j))));
+GRID_AVENUES.forEach((a, i) =>
+  GRID_STREETS.forEach((s, j) => controls.set(spot(a.c, s.c), crossingControl(i, j))),
+);
 
 /** How the crossing centred on (x, z) is controlled. */
 export const controlAt = (x: number, z: number): Control => controls.get(spot(x, z)) ?? "signal";
 
 /** Whether traffic driving along the avenue (or along the street) has a stop sign at a crossing. */
-export const mustStop = (control: Control, alongAvenue: boolean) => control === (alongAvenue ? "avenueStops" : "streetStops");
+export const mustStop = (control: Control, alongAvenue: boolean) =>
+  control === (alongAvenue ? "avenueStops" : "streetStops");
 
 const roadAt = (roads: RoadSpec[], c: number) => roads.find((r) => Math.abs(c - r.c) < r.w / 2);
 
@@ -74,7 +116,14 @@ export interface LightAhead {
 }
 
 /** The next controlled crossing ahead of a vehicle at (x, z) facing (fx, fz) on a wide road. */
-export function lightAhead(x: number, z: number, fx: number, fz: number, clock: number): LightAhead | null {
+export function lightAhead(
+  x: number,
+  z: number,
+  fx: number,
+  fz: number,
+  clock: number,
+  left = false,
+): LightAhead | null {
   const alongAvenue = Math.abs(fz) > Math.abs(fx);
   const own = roadAt(alongAvenue ? GRID_AVENUES : GRID_STREETS, alongAvenue ? x : z);
   if (!own) return null;
@@ -93,6 +142,10 @@ export function lightAhead(x: number, z: number, fx: number, fz: number, clock: 
   const ax = alongAvenue ? own.c : cross.c;
   const sz = alongAvenue ? cross.c : own.c;
   const control = controlAt(ax, sz);
-  if (control !== "signal") return mustStop(control, alongAvenue) ? { control: "stop", state: RED, dist } : { control: "through", state: GREEN, dist };
-  return { control, state: signalState(clock, signalOffset(ax, sz), alongAvenue), dist };
+  if (pedestrianState(clock, signalOffset(ax, sz)) === GREEN) return { control: "signal", state: RED, dist };
+  if (control !== "signal")
+    return mustStop(control, alongAvenue)
+      ? { control: "stop", state: RED, dist }
+      : { control: "through", state: GREEN, dist };
+  return { control, state: movementState(clock, ax, sz, alongAvenue, left), dist };
 }

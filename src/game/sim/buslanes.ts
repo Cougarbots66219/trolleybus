@@ -11,7 +11,7 @@ export const BUS_LANE_MARK_EVERY = 36;
 /** Only the widest roads have room for a lane of their own next to the car lanes. */
 const MIN_KERB_ROOM = 5;
 /** Bus lanes are a downtown thing: the middle of the city, between these shares of its width and height. */
-const DOWNTOWN = { x0: 0.3, x1: 0.72, z0: 0.12, z1: 0.9 };
+const DOWNTOWN = { x0: 0.1, x1: 0.9, z0: 0.06, z1: 0.95 };
 
 /** Whether a wired lane is painted as a bus lane. */
 export function isBusLane(e: Edge): boolean {

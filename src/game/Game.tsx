@@ -13,9 +13,23 @@ import { City } from "./scene/City";
 import { Rain, Sparks, StopsLayer, TrafficView } from "./scene/Extras";
 import { StopLights } from "./scene/StopLights";
 import { StreetSigns } from "./scene/StreetSigns";
+import { TransitCenter } from "./scene/TransitCenter";
+import { StreetLife } from "./scene/StreetLife";
+import { RoadMarkings } from "./scene/RoadMarkings";
+import { PedestrianLights } from "./scene/PedestrianLights";
 import { WireCam } from "./scene/WireCam";
 import { Wires } from "./scene/Wires";
-import { actionDewire, actionDoors, actionGear, actionPoles, actionRestring, actionShift, actionSignal, actionTow, stepGame } from "./sim/game";
+import {
+  actionDewire,
+  actionDoors,
+  actionGear,
+  actionPoles,
+  actionRestring,
+  actionShift,
+  actionSignal,
+  actionTow,
+  stepGame,
+} from "./sim/game";
 import { trainingCue } from "./sim/training";
 import { frameFx, getGame, getUi, input, nextCamera, setUi, useUi } from "./store";
 import { Hud } from "./ui/Hud";
@@ -35,7 +49,7 @@ function Stepper() {
       c.key = "";
     } else if (g.clock < c.at || g.clock - c.at > 0.25) {
       c.at = g.clock;
-      const cue = trainingCue(g);
+      const cue = trainingCue(g, ui.units);
       if (cue && cue.key !== c.key) {
         c.key = cue.key;
         speak(cue.say, ui.sound);
@@ -124,7 +138,10 @@ export default function Game() {
   // ?lite=1 (dev only): cheap rendering for machines without a GPU
   const lite = import.meta.env.DEV && new URLSearchParams(window.location.search).has("lite");
   return (
-    <div className="fixed inset-0 overflow-hidden bg-background text-foreground select-none" {...(ready ? { "data-scene-ready": "" } : {})}>
+    <div
+      className="fixed inset-0 overflow-hidden bg-background text-foreground select-none"
+      {...(ready ? { "data-scene-ready": "" } : {})}
+    >
       <Canvas
         shadows={!lite}
         dpr={lite ? 0.5 : quality === "high" ? [1, 1.5] : 1}
@@ -142,10 +159,14 @@ export default function Game() {
         </Suspense>
         <Wires net={net} />
         <BusLanes net={net} />
+        <RoadMarkings />
         <Bulbs />
+        <TransitCenter />
+        <StreetLife />
         <StopsLayer />
         <StreetSigns />
         <StopLights />
+        <PedestrianLights />
         <Suspense fallback={null}>
           <BusView />
         </Suspense>
