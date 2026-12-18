@@ -20,9 +20,80 @@ export const GREEN = 2;
 export type Light = 0 | 1 | 2;
 
 /** Crossings do not all change together: each starts its cycle at its own moment. */
-export function signalOffset(x: number, z: number): number {
+export function signalOffset(x: number, z: number, priority?: TransitPriority): number {
   const n = Math.round(x) * 7 + Math.round(z) * 13;
-  return ((n % 37) + 37) % 37;
+  return ((n % 37) + 37) % 37 + (priority?.entries.get(spot(x, z))?.shift ?? 0);
+}
+
+interface PriorityEntry {
+  x: number; z: number; shift: number; extension: number; lastRequest: number; cooldown: number;
+  pending?: { at: number; target: number; yellowAt?: number; yellowTarget?: number };
+}
+export interface TransitPriority { entries: Map<string, PriorityEntry>; version: number }
+export const createTransitPriority = (): TransitPriority => ({ entries: new Map(), version: 0 });
+const setPriorityPhase = (p: TransitPriority, e: PriorityEntry, at: number, target: number) => {
+  e.shift = target - at - signalOffset(e.x, e.z);
+  p.version++;
+};
+/** Advance only from the game's stepper. Every lamp and road user reads this same shifted cycle. */
+export function stepTransitPriority(p: TransitPriority, clock: number) {
+  for (const e of p.entries.values()) {
+    const pending = e.pending;
+    if (!pending) continue;
+    if (pending.yellowAt !== undefined && pending.yellowTarget !== undefined && clock >= pending.yellowAt) {
+      setPriorityPhase(p, e, pending.yellowAt, pending.yellowTarget);
+      delete pending.yellowAt;
+      delete pending.yellowTarget;
+    }
+    if (clock >= pending.at) {
+      setPriorityPhase(p, e, pending.at, pending.target);
+      delete e.pending;
+      e.extension = 0;
+      e.cooldown = clock + 10;
+    }
+  }
+}
+/** Early green / up to eight extra green seconds, never skipping yellow, all-red or a WALK phase. */
+export function requestTransitPriority(p: TransitPriority, clock: number, x: number, z: number, axis: boolean, left = false) {
+  if (controlAt(x, z) !== "signal") return;
+  const key = spot(x, z);
+  let e = p.entries.get(key);
+  if (!e) { e = { x, z, shift: 0, extension: 0, lastRequest: clock, cooldown: 0 }; p.entries.set(key, e); }
+  const offset = signalOffset(x, z, p);
+  const t = cycleTime(clock, offset);
+  const protectedLeft = left && protectedAt(x, z);
+  const target = (axis ? 0 : VEHICLE_HALF) + (protectedLeft ? 0 : LEFT_TIME + CLEAR_TIME);
+  const duration = protectedLeft ? LEFT_TIME : GREEN_TIME;
+  if (t >= target && t < target + duration) {
+    const dt = Math.max(0, Math.min(0.05, clock - e.lastRequest));
+    if (t > target + duration - 3 && e.extension < 8 && !e.pending) {
+      const extend = Math.min(dt, 8 - e.extension);
+      e.shift -= extend; e.extension += extend; p.version++;
+    }
+    e.lastRequest = clock;
+    return;
+  }
+  e.lastRequest = clock;
+  if (e.pending || clock < e.cooldown) return;
+  let wait: number;
+  let yellowAt: number | undefined, yellowTarget: number | undefined;
+  if (t >= 2 * VEHICLE_HALF) {
+    wait = SIGNAL_CYCLE - t; // finish the walk and its clearance, even if nobody seems to be walking
+  } else {
+    const half = t >= VEHICLE_HALF ? VEHICLE_HALF : 0;
+    const phase = t - half;
+    const start = LEFT_TIME + CLEAR_TIME;
+    if (phase < start) wait = start - phase; // protected turn and its all-red
+    else if (phase < start + GREEN_TIME) {
+      const minimum = Math.max(0, 6 - (phase - start));
+      yellowAt = clock + minimum;
+      yellowTarget = half + start + GREEN_TIME;
+      wait = minimum + YELLOW_TIME + CLEAR_TIME;
+    } else wait = VEHICLE_HALF - phase; // finish yellow and all-red
+  }
+  e.pending = { at: clock + wait, target,
+    ...(yellowAt === undefined ? {} : { yellowAt }), ...(yellowTarget === undefined ? {} : { yellowTarget }) };
+  stepTransitPriority(p, clock);
 }
 
 /** What a light shows to traffic on the avenue (north-south) or on the street (east-west). */
@@ -57,8 +128,9 @@ export function movementState(
   z: number,
   alongAvenue: boolean,
   left = false,
+  priority?: TransitPriority,
 ): Light {
-  const offset = signalOffset(x, z);
+  const offset = signalOffset(x, z, priority);
   if (left && protectedAt(x, z)) {
     const t = cycleTime(clock, offset) - (alongAvenue ? 0 : VEHICLE_HALF);
     return t >= 0 && t < LEFT_TIME ? GREEN : RED;
@@ -107,6 +179,7 @@ export function crossingAt(x: number, z: number): { x: number; z: number } | nul
 }
 
 export interface LightAhead {
+  crossing?: { x: number; z: number };
   /** "signal": a stoplight; "stop": a stop sign for this vehicle; "through": the cross traffic has the stop signs */
   control: "signal" | "stop" | "through";
   /** what a stoplight shows; red at a stop sign, green where this road goes through */
@@ -123,6 +196,7 @@ export function lightAhead(
   fz: number,
   clock: number,
   left = false,
+  priority?: TransitPriority,
 ): LightAhead | null {
   const alongAvenue = Math.abs(fz) > Math.abs(fx);
   const own = roadAt(alongAvenue ? GRID_AVENUES : GRID_STREETS, alongAvenue ? x : z);
@@ -142,10 +216,11 @@ export function lightAhead(
   const ax = alongAvenue ? own.c : cross.c;
   const sz = alongAvenue ? cross.c : own.c;
   const control = controlAt(ax, sz);
-  if (pedestrianState(clock, signalOffset(ax, sz)) === GREEN) return { control: "signal", state: RED, dist };
+  const crossing = { x: ax, z: sz };
+  if (pedestrianState(clock, signalOffset(ax, sz, priority)) === GREEN) return { control: "signal", state: RED, dist, crossing };
   if (control !== "signal")
     return mustStop(control, alongAvenue)
       ? { control: "stop", state: RED, dist }
       : { control: "through", state: GREEN, dist };
-  return { control, state: movementState(clock, ax, sz, alongAvenue, left), dist };
+  return { control, state: movementState(clock, ax, sz, alongAvenue, left, priority), dist, crossing };
 }

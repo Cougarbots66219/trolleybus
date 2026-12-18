@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { SIGNAL_CYCLE, VEHICLE_HALF, WALK_TIME, signalOffset } from "../sim/signals";
@@ -63,6 +63,7 @@ export function PedestrianLights() {
         uv: number[];
         offsets: number[];
         posts: { x: number; z: number }[];
+        sources: { x: number; z: number; start: number; end: number }[];
       }
     >();
     for (const av of AVENUES)
@@ -72,9 +73,10 @@ export function PedestrianLights() {
           key = `${x}:${z}`;
         let c = chunks.get(key);
         if (!c) {
-          c = { x, z, pos: [], uv: [], offsets: [], posts: [] };
+          c = { x, z, pos: [], uv: [], offsets: [], posts: [], sources: [] };
           chunks.set(key, c);
         }
+        const start = c.offsets.length;
         for (const sx of [-1, 1])
           for (const sz of [-1, 1]) {
             const px = av.c + sx * (av.w / 2 + 1.4),
@@ -103,6 +105,7 @@ export function PedestrianLights() {
               }
             }
           }
+        c.sources.push({ x: av.c, z: st.c, start, end: c.offsets.length });
       }
     const parts = [...chunks.values()].map((c) => {
       const g = new THREE.BufferGeometry();
@@ -122,7 +125,7 @@ export function PedestrianLights() {
       poles.instanceMatrix.needsUpdate = true;
       const group = new THREE.Group();
       group.add(new THREE.Mesh(g, material), poles);
-      return { group, x: c.x, z: c.z };
+      return { group, x: c.x, z: c.z, geometry: g, sources: c.sources };
     });
     return { parts, material, postMaterial, texture };
   }, []);
@@ -139,9 +142,24 @@ export function PedestrianLights() {
     },
     [built],
   );
+  const lastPriority = useRef<unknown>(null);
+  const version = useRef(-1);
   useFrame(({ camera }) => {
+    const game = getGame();
+    if (lastPriority.current !== game.priority || version.current !== game.priority.version) {
+      for (const c of built.parts) {
+        const offsets = c.geometry.getAttribute("aOffset") as THREE.BufferAttribute;
+        for (const s of c.sources) {
+          const offset = signalOffset(s.x, s.z, game.priority);
+          for (let i = s.start; i < s.end; i++) offsets.setX(i, offset);
+        }
+        offsets.needsUpdate = true;
+      }
+      lastPriority.current = game.priority;
+      version.current = game.priority.version;
+    }
     const time = built.material.uniforms["uTime"];
-    if (time) time.value = getGame().clock;
+    if (time) time.value = game.clock;
     const range = viewRange(weather, quality) + Math.hypot(TILE_W, TILE_H) / 2;
     for (const c of built.parts)
       c.group.visible = Math.hypot(camera.position.x - c.x, camera.position.z - c.z) < range;

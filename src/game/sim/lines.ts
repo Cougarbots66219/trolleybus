@@ -43,6 +43,8 @@ export interface Line {
   path: number[];
   /** where each edge sits in `path` */
   index: Map<number, number>;
+  /** Route occurrence of each ordered stop, including bays visited in both directions. */
+  stopIndex: Map<number, number>;
   stops: Stop[];
   /** the last stop of the outbound trip and of the trip back */
   tripEnd: [number, number];
@@ -231,6 +233,7 @@ export function buildLines(net: Network): { lines: Line[]; allStops: Stop[]; sto
       def,
       path,
       index: new Map(path.map((id, i) => [id, i])),
+      stopIndex: new Map(),
       stops,
       tripEnd: [far, home],
     });

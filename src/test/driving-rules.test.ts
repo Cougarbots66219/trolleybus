@@ -113,6 +113,9 @@ describe("penalties", () => {
 describe("no late or rough-ride penalties", () => {
   it("costs nothing to slam the brakes with passengers on board, or to run far behind the timetable", () => {
     const g = createGame();
+    // Isolate braking and lateness from unrelated traffic collision penalties.
+    g.traffic.cars = [];
+    g.streetLife.walkers = [];
     startShift(g);
     g.earnings = 50;
     g.passengers = 30;

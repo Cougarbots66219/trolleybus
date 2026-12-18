@@ -39,6 +39,10 @@ import {
   movementState,
   pedestrianState,
   GREEN,
+  createTransitPriority,
+  requestTransitPriority,
+  stepTransitPriority,
+  type TransitPriority,
 } from "./signals";
 import { type Traffic, createTraffic, recycleTraffic, stepTraffic } from "./traffic";
 import { type Terminal, connectTerminal } from "./terminal";
@@ -80,6 +84,7 @@ export interface Game {
   net: Network;
   bus: Bus;
   traffic: Traffic;
+  priority: TransitPriority;
   lines: Line[];
   /** the line being driven, and which way: 0 = outbound, 1 = the trip back */
   line: number;
@@ -168,6 +173,15 @@ function getCity(): City {
     const built = buildLines(net);
     const terminal = connectTerminal(net, built.lines, built.allStops);
     const terminals = [terminal, connectTerminal(net, built.lines, built.allStops, true)];
+    for (const line of built.lines) {
+      let cursor = 0;
+      for (const stop of line.stops) {
+        const at = line.path.findIndex((id, i) => i >= cursor && id === stop.edge);
+        if (at < 0) throw new Error(`Line ${line.def.id}: stop is out of route order`);
+        line.stopIndex.set(stop.id, at);
+        cursor = at;
+      }
+    }
     built.stopBulbs = built.allStops.flatMap((st) => {
       const e = net.edges[st.edge];
       const bulb = st.bulgeOut && e ? stopBulb(e, st.s) : null;
@@ -208,13 +222,14 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
     lane?.id ?? 0,
     Math.max(2, Math.min((lane?.len ?? 30) - 20, (from?.s ?? 0) + 2)),
   );
-  const traffic = createTraffic(trafficNet, 102, 16, 6, net);
+  const traffic = createTraffic(trafficNet, 102, 16, 6, net, lines);
   for (let i = 0; i < 4; i++) recycleTraffic(traffic, bus.x, bus.z);
   const range = tripRange(line, trip);
   const g: Game = {
     net,
     bus,
     traffic,
+    priority: createTransitPriority(),
     lines,
     line: lines.indexOf(line),
     trip,
@@ -291,7 +306,7 @@ function navPosition(g: Game): { edge: number; s: number } | null {
 function pathAlongLine(g: Game, edge: number, s: number, stop: Stop): Path | null {
   const line = g.lines[g.line];
   let at = line?.index.get(edge);
-  const goal = line?.index.get(stop.edge);
+  const goal = line?.stopIndex.get(stop.id);
   if (!line || at === undefined || goal === undefined) return null;
   // A terminal detour can reuse a street edge: use its occurrence nearest ahead of this stop.
   for (const [i, id] of line.path.entries()) {
@@ -641,18 +656,18 @@ function stepLights(g: Game) {
   const fz = Math.cos(b.heading);
   const x = b.x + fx * 8.6;
   const z = b.z + fz * 8.6;
-  g.light = lightAhead(x, z, fx, fz, g.clock, b.signal === -1);
+  g.light = lightAhead(x, z, fx, fz, g.clock, b.signal === -1, g.priority);
   if (g.light?.control === "stop" && g.light.dist < STOP_SIGN_REACH && Math.abs(b.v) < 0.3)
     g.stoppedAtSign = true;
   const crossing = crossingAt(x, z);
   if (crossing && !g.inCrossing && b.v > 1) {
     const alongAvenue = Math.abs(fz) > Math.abs(fx);
     const control = controlAt(crossing.x, crossing.z);
-    const walk = pedestrianState(g.clock, signalOffset(crossing.x, crossing.z)) === GREEN;
+    const walk = pedestrianState(g.clock, signalOffset(crossing.x, crossing.z, g.priority)) === GREEN;
     if (control === "signal" || walk) {
       if (
         walk ||
-        movementState(g.clock, crossing.x, crossing.z, alongAvenue, b.signal === -1) === RED
+        movementState(g.clock, crossing.x, crossing.z, alongAvenue, b.signal === -1, g.priority) === RED
       ) {
         g.redLights++;
         say(
@@ -685,6 +700,18 @@ const trafficHazards: { x: number; z: number }[] = [];
 export function stepGame(g: Game, input: BusInput, dt: number) {
   g.clock += dt;
   const b = g.bus;
+  stepTransitPriority(g.priority, g.clock);
+  const approach = lightAhead(b.x, b.z, Math.sin(b.heading), Math.cos(b.heading), g.clock, b.signal === -1, g.priority);
+  if (approach?.crossing && approach.dist < 100 && !b.doorsOpen)
+    requestTransitPriority(g.priority, g.clock, approach.crossing.x, approach.crossing.z,
+      Math.abs(Math.cos(b.heading)) > Math.abs(Math.sin(b.heading)), b.signal === -1);
+  for (const bus of g.traffic.cars.filter((c) => c.kind === "bus")) {
+    const e = g.traffic.net.edges[bus.edge];
+    const next = g.traffic.net.edges[bus.routePath[(bus.routeIndex + 1) % bus.routePath.length] ?? -1];
+    const j = g.traffic.net.junctions[next?.junction ?? -1];
+    if (e?.kind === "lane" && e.len - bus.s < 100 && j)
+      requestTransitPriority(g.priority, g.clock, j.x, j.z, e.heading % 2 === 0, next?.kind === "left");
+  }
   const fx = Math.sin(b.heading);
   const fz = Math.cos(b.heading);
   [-1.5, 2, 5.5, 8.6].forEach((o, i) => {
@@ -694,13 +721,13 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
       p.z = b.z + fz * o;
     }
   });
-  stepStreetLife(g.streetLife, dt, g.clock);
+  stepStreetLife(g.streetLife, dt, g.clock, g.priority);
   trafficHazards.length = 0;
   trafficHazards.push(
     ...busPts,
     ...g.streetLife.walkers.filter((p) => p.crossing && p.s > 1 && p.s < p.len - 1),
   );
-  stepTraffic(g.traffic, dt, trafficHazards, g.clock);
+  stepTraffic(g.traffic, dt, trafficHazards, g.clock, g.priority);
   carCircles.length = 0;
   for (const c of g.traffic.cars) {
     if (Math.abs(c.x - b.x) + Math.abs(c.z - b.z) < 30) {

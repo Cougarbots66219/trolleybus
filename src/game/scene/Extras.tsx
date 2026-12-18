@@ -12,6 +12,7 @@ import busModel from "@/assets/models/trolleybus.glb.asset.json";
 
 import { poleTip } from "../sim/bus";
 import type { Stop } from "../sim/game";
+import { fleetPoleContacts } from "../sim/traffic";
 import { frameFx, getGame, getUi } from "../store";
 
 const CAR_URLS = [carRed.url, carYellow.url, carGreen.url, carPurple.url];
@@ -121,6 +122,19 @@ export function TrafficView() {
   );
   const lamps = useMemo(() => new THREE.InstancedMesh(BLINKER_BOX, BLINKER_MAT, 408), []);
   const transform = useMemo(() => new THREE.Object3D(), []);
+  const fleetRig = useMemo(() => {
+    const count = getGame().traffic.cars.filter((c) => c.kind === "bus").length * 2;
+    const steel = new THREE.MeshStandardMaterial({ color: "#555f65", metalness: 0.75, roughness: 0.35 });
+    const rods = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.025, 0.04, 1, 8), steel, count);
+    const shoes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.09, 0.35), steel, count);
+    const bases = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.16, 0.12, 12), steel, count);
+    for (const mesh of [rods, shoes, bases]) { mesh.frustumCulled = false; mesh.castShadow = true; }
+    return { rods, shoes, bases, steel, direction: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) };
+  }, []);
+  useEffect(() => () => {
+    for (const mesh of [fleetRig.rods, fleetRig.shoes, fleetRig.bases]) mesh.geometry.dispose();
+    fleetRig.steel.dispose();
+  }, [fleetRig]);
   useEffect(
     () => () => {
       const owned = new Set<THREE.Material>();
@@ -146,6 +160,28 @@ export function TrafficView() {
   useFrame(() => {
     const g = getGame();
     let lamp = 0;
+    let pole = 0;
+    for (const bus of g.traffic.cars.filter((c) => c.kind === "bus")) {
+      for (const contact of fleetPoleContacts(g.traffic, bus)) {
+        const { base, tip } = contact;
+        fleetRig.direction.set(tip.x - base.x, tip.y - base.y, tip.z - base.z);
+        const length = fleetRig.direction.length();
+        transform.position.set((base.x + tip.x) / 2, (base.y + tip.y) / 2, (base.z + tip.z) / 2);
+        transform.quaternion.setFromUnitVectors(fleetRig.up, fleetRig.direction.normalize());
+        transform.scale.set(1, length, 1);
+        transform.updateMatrix();
+        fleetRig.rods.setMatrixAt(pole, transform.matrix);
+        transform.position.set(tip.x, tip.y, tip.z);
+        transform.rotation.set(0, bus.heading, 0);
+        transform.scale.setScalar(1);
+        transform.updateMatrix();
+        fleetRig.shoes.setMatrixAt(pole, transform.matrix);
+        transform.position.set(base.x, base.y, base.z);
+        transform.updateMatrix();
+        fleetRig.bases.setMatrixAt(pole++, transform.matrix);
+      }
+    }
+    for (const mesh of [fleetRig.rods, fleetRig.shoes, fleetRig.bases]) mesh.instanceMatrix.needsUpdate = true;
     for (const batch of batches) {
       for (const [instance, index] of batch.cars.entries()) {
         const car = g.traffic.cars[index];
@@ -184,6 +220,11 @@ export function TrafficView() {
         batch.meshes.map((mesh, j) => <primitive key={`${i}:${j}`} object={mesh} />),
       )}
       <primitive object={lamps} />
+      <group name="Fleet trolley poles">
+        <primitive object={fleetRig.rods} />
+        <primitive object={fleetRig.shoes} />
+        <primitive object={fleetRig.bases} />
+      </group>
     </group>
   );
 }

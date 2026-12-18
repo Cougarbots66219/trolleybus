@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { DIRS } from "../sim/network";
@@ -82,6 +82,7 @@ class LightBuilder {
   lampUv: number[] = [];
   lampInfo: number[] = [];
   lampIdx: number[] = [];
+  sources: { x: number; z: number; start: number; end: number }[] = [];
   signPos: number[] = [];
   signNor: number[] = [];
   signUv: number[] = [];
@@ -117,7 +118,8 @@ class LightBuilder {
   }
 
   /** One signal: a post on the far right corner of the crossing, facing traffic that drives in direction `h`. */
-  head(x: number, z: number, h: number, offset: number, protectedLeft: boolean, side: number) {
+  head(x: number, z: number, h: number, offset: number, protectedLeft: boolean, side: number, crossingX: number, crossingZ: number) {
+    const lampStart = this.lampInfo.length / 3;
     const d = DIRS[h] ?? { x: 0, z: 1 };
     const alongX = d.x !== 0;
     this.box(x, POLE_H / 2, z, 0.07, POLE_H / 2, 0.07, 0.42);
@@ -180,6 +182,7 @@ class LightBuilder {
       }
       this.lampIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
+    this.sources.push({ x: crossingX, z: crossingZ, start: lampStart, end: this.lampInfo.length / 3 });
   }
 
   /** One stop sign on a post, facing traffic that drives in direction `h`. */
@@ -348,6 +351,8 @@ export function StopLights() {
             offset,
             protectedAt(a.c, s.c),
             side,
+            a.c,
+            s.c,
           );
         }
       }
@@ -356,8 +361,9 @@ export function StopLights() {
       const group = new THREE.Group();
       const body = new THREE.Mesh(c.b.body(), bodyMat);
       body.castShadow = true;
-      group.add(body, new THREE.Mesh(c.b.lamps(), lampMat), new THREE.Mesh(c.b.signs(), signMat));
-      return { x: c.x, z: c.z, group };
+      const lamps = c.b.lamps();
+      group.add(body, new THREE.Mesh(lamps, lampMat), new THREE.Mesh(c.b.signs(), signMat));
+      return { x: c.x, z: c.z, group, lamps, sources: c.b.sources };
     });
     return { chunks, bodyMat, lampMat, signMat, signTexture };
   }, []);
@@ -371,9 +377,24 @@ export function StopLights() {
     },
     [chunks, bodyMat, lampMat, signMat, signTexture],
   );
+  const lastPriority = useRef<unknown>(null);
+  const version = useRef(-1);
   useFrame(({ camera }) => {
+    const g = getGame();
+    if (lastPriority.current !== g.priority || version.current !== g.priority.version) {
+      for (const c of chunks) {
+        const info = c.lamps.getAttribute("aLamp") as THREE.BufferAttribute;
+        for (const s of c.sources) {
+          const offset = signalOffset(s.x, s.z, g.priority);
+          for (let i = s.start; i < s.end; i++) info.setZ(i, offset);
+        }
+        info.needsUpdate = true;
+      }
+      lastPriority.current = g.priority;
+      version.current = g.priority.version;
+    }
     const time = lampMat.uniforms["uTime"];
-    if (time) time.value = getGame().clock;
+    if (time) time.value = g.clock;
     const range = viewRange(weather, quality) + 20;
     for (const c of chunks) {
       const dx = Math.max(0, Math.abs(camera.position.x - c.x) - TILE_W);

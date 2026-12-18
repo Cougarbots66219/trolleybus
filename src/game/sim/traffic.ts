@@ -1,6 +1,7 @@
 // Background traffic: cars follow the inner lanes, queue behind each other and the bus,
 // and take turns at junctions. Pure TypeScript.
-import { buildLines } from "./lines";
+import { buildLines, type Line } from "./lines";
+import { ORIGIN_AHEAD, POLE_BASE_AHEAD, POLE_BASE_HEIGHT, POLE_LENGTH, POLE_SPACING, WIRE_HEIGHT } from "./bus";
 import { BUS_LANE_HALF_WIDTH, isBusLane } from "./buslanes";
 import { type Network, type Sample, pointAt } from "./network";
 import {
@@ -13,6 +14,8 @@ import {
   signalOffset,
   movementState,
   pedestrianState,
+  signalOffset as effectiveOffset,
+  type TransitPriority,
 } from "./signals";
 
 export interface Car {
@@ -48,6 +51,8 @@ export interface Traffic {
   controls: Control[];
   /** Maximum rightward drift before a car's body would enter red bus-only paint. */
   rightClearance: number[];
+  /** Added wire edges are reserved for the trolleybus fleet, never random car turns. */
+  wireEdgeOffset?: number;
 }
 
 const CRUISE = 10;
@@ -60,8 +65,26 @@ export const RIGHT_LANE_SHIFT = 3;
 const RIGHT_LANE_AHEAD = 45;
 const tmp: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 
-export function createTraffic(net: Network, count: number, bikes = 0, buses = 0, wired?: Network): Traffic {
-  const lines = buses > 0 ? buildLines(net).lines : [];
+export function createTraffic(net: Network, count: number, bikes = 0, buses = 0, wired?: Network, routeLines?: Line[]): Traffic {
+  const roadNet = net;
+  const lines = buses > 0 ? (routeLines ?? buildLines(wired ?? net).lines) : [];
+  const wireEdgeOffset = wired && buses > 0 ? net.edges.length : undefined;
+  if (wired && wireEdgeOffset !== undefined) {
+    const nodeOffset = net.nodes.length;
+    const junctions = [...net.junctions];
+    const junctionMap = wired.junctions.map((j) => {
+      let i = junctions.findIndex((p) => p.x === j.x && p.z === j.z);
+      if (i < 0) { i = junctions.length; junctions.push(j); }
+      return i;
+    });
+    net = {
+      junctions,
+      nodes: [...net.nodes, ...wired.nodes.map((n) => ({ ...n, id: n.id + nodeOffset,
+        out: n.out.map((id) => id + wireEdgeOffset), inn: n.inn.map((id) => id + wireEdgeOffset) }))],
+      edges: [...net.edges, ...wired.edges.map((e) => ({ ...e, id: e.id + wireEdgeOffset,
+        from: e.from + nodeOffset, to: e.to + nodeOffset, junction: junctionMap[e.junction] ?? -1 }))],
+    };
+  }
   const painted = wired?.edges.filter(isBusLane) ?? [];
   const rightClearance = net.edges.map((e) => {
     const a = e.pts[0], b = e.pts[e.pts.length - 1];
@@ -79,7 +102,7 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0,
     }
     return limit;
   });
-  const lanes = net.edges.filter((e) => e.kind === "lane" && e.len > 30);
+  const lanes = roadNet.edges.filter((e) => e.kind === "lane" && e.len > 30);
   const cars: Car[] = [];
   for (let i = 0; i < count && lanes.length > 0; i++) {
     const e = lanes[(i * 7 + 3) % lanes.length];
@@ -109,9 +132,9 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0,
     const line = lines[i % lines.length];
     if (!line) continue;
     c.route = line.def.id;
-    c.routePath = line.path;
+    c.routePath = line.path.map((id) => id + (wireEdgeOffset ?? 0));
     c.routeIndex = Math.floor((i * line.path.length) / Math.max(1, buses));
-    c.edge = line.path[c.routeIndex] ?? c.edge;
+    c.edge = c.routePath[c.routeIndex] ?? c.edge;
     c.s = 1;
     pointAt(net.edges[c.edge]!, c.s, tmp);
     c.x = tmp.x;
@@ -125,6 +148,7 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0,
     offsets: net.junctions.map((j) => signalOffset(j.x, j.z)),
     controls: net.junctions.map((j) => controlAt(j.x, j.z)),
     rightClearance,
+    ...(wireEdgeOffset === undefined ? {} : { wireEdgeOffset }),
   };
 }
 
@@ -150,7 +174,7 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
   });
   if (near.length === 0) return;
   for (const c of far) {
-    const choices = c.routePath.length ? near.filter((e) => c.routePath.includes(e.id)) : near;
+    const choices = c.routePath.length ? near.filter((e) => c.routePath.includes(e.id)) : near.filter((e) => e.id < (t.wireEdgeOffset ?? Infinity));
     const e = choices[Math.floor(Math.random() * choices.length)];
     if (!e) continue;
     const s = 8 + Math.random() * (e.len - 20);
@@ -169,6 +193,36 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
     c.z = tmp.z;
     c.heading = Math.atan2(tmp.tx, tmp.tz);
   }
+}
+
+/** Roof pivots and contact shoes on the actual wire behind a fleet bus, including across corners. */
+export function fleetPoleContacts(t: Traffic, c: Car) {
+  const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+  const ahead = POLE_BASE_AHEAD - ORIGIN_AHEAD;
+  const base = { x: c.x + fx * ahead, z: c.z + fz * ahead };
+  const sample = (back: number) => {
+    let i = c.routeIndex, s = c.s - back;
+    for (let guard = 0; s < 0 && guard < c.routePath.length; guard++) {
+      i = (i - 1 + c.routePath.length) % c.routePath.length;
+      s += t.net.edges[c.routePath[i] ?? -1]?.len ?? 0;
+    }
+    const e = t.net.edges[c.routePath[i] ?? c.edge];
+    return e ? pointAt(e, Math.max(0, s), { x: 0, z: 0, tx: 0, tz: 1 }) : { ...base, tx: fx, tz: fz };
+  };
+  return [1, -1].map((side) => {
+    const pivot = { x: base.x + fz * side * POLE_SPACING, y: POLE_BASE_HEIGHT, z: base.z - fx * side * POLE_SPACING };
+    const tipAt = (back: number) => {
+      const p = sample(back);
+      return { x: p.x + p.tz * side * POLE_SPACING, y: WIRE_HEIGHT, z: p.z - p.tx * side * POLE_SPACING };
+    };
+    let lo = 0, hi = POLE_LENGTH * 2;
+    for (let i = 0; i < 18; i++) {
+      const mid = (lo + hi) / 2, p = tipAt(mid);
+      if (Math.hypot(p.x - pivot.x, p.y - pivot.y, p.z - pivot.z) < POLE_LENGTH) lo = mid;
+      else hi = mid;
+    }
+    return { base: pivot, tip: tipAt((lo + hi) / 2) };
+  });
 }
 
 /** A waiting car gives way to anything on the through road this close to the crossing. */
@@ -199,6 +253,7 @@ export function stepTraffic(
   dt: number,
   busPts: readonly { x: number; z: number }[],
   clock = 0,
+  priority?: TransitPriority,
 ) {
   const { net, cars, locks } = t;
   for (const c of cars) {
@@ -241,6 +296,7 @@ export function stepTraffic(
             net.junctions[nextEdge.junction]?.z ?? 0,
             alongAvenue,
             nextEdge.kind === "left",
+            priority,
           )
         : undefined;
     const toLine = e.len - c.s;
@@ -249,7 +305,9 @@ export function stepTraffic(
     const walk =
       e.kind === "lane" &&
       nextEdge &&
-      pedestrianState(clock, t.offsets[nextEdge.junction] ?? 0) === GREEN;
+      pedestrianState(clock, priority && net.junctions[nextEdge.junction]
+        ? effectiveOffset(net.junctions[nextEdge.junction]!.x, net.junctions[nextEdge.junction]!.z, priority)
+        : (t.offsets[nextEdge.junction] ?? 0)) === GREEN;
     if (walk) gap = Math.min(gap, toLine - 0.6);
     // at a stop sign: halt at the line, then go once nothing is coming on the through road
     let held = false;

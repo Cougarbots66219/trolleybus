@@ -35,4 +35,7 @@
 - [x] Widen the transit center entry and exit curves so leaving onto the road is easier (no sharp left then right)
 - [x] Fix road line markings that float in the air above a street
 - [x] Transit center bays are always a required stop
-- [ ] Line 22 calls at Market Transit Center only on the trip back; add the outbound call if the owner wants it (waiting for their answer)
+- [x] Make line 22 call at Market Transit Center outbound and return, with connected guidance and boarding
+
+- [x] Make the other route buses trolleybuses on the actual wires, with moving collector poles
+- [x] Give player and fleet buses traffic-signal priority, keeping yellow, clearance and pedestrian phases safe

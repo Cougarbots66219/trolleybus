@@ -1,6 +1,6 @@
 // A bounded pool of walkers on sidewalks and signal-controlled crosswalks.
 import { type Network, type Pt, pointAt } from "./network";
-import { signalOffset, pedestrianMayStart } from "./signals";
+import { signalOffset, pedestrianMayStart, type TransitPriority } from "./signals";
 import { AVENUES, STREETS, TERMINAL_SITES } from "./world";
 
 export interface Walker {
@@ -19,6 +19,7 @@ export interface Walker {
   speed: number;
   pause: number;
   distance: number;
+  crossingCenter?: Pt;
 }
 export interface StreetLife {
   walkers: Walker[];
@@ -83,6 +84,7 @@ export function createStreetLife(net: Network, bx: number, bz: number): StreetLi
     const a = { x, z: j.z - st.w / 2 - 1.25 },
       b = { x, z: j.z + st.w / 2 + 1.25 };
     const walker = route(a, b, true, signalOffset(j.x, j.z), true);
+    walker.crossingCenter = j;
     if (i % 2) {
       walker.s = walker.len;
       walker.direction = -1;
@@ -94,13 +96,14 @@ export function createStreetLife(net: Network, bx: number, bz: number): StreetLi
   return { walkers };
 }
 
-export function stepStreetLife(life: StreetLife, dt: number, clock: number) {
+export function stepStreetLife(life: StreetLife, dt: number, clock: number, priority?: TransitPriority) {
   for (const [i, p] of life.walkers.entries()) {
     const waiting = p.s <= 0 || p.s >= p.len;
     // Finish crossing once committed, even if the signal changes midway.
     const speed = 1.1 + (i % 4) * 0.1;
     p.pause = Math.max(0, p.pause - dt);
-    const allowed = p.pause === 0 && (!p.crossing || !waiting || pedestrianMayStart(clock, p.offset, p.len / speed + 1));
+    const offset = p.crossingCenter ? signalOffset(p.crossingCenter.x, p.crossingCenter.z, priority) : p.offset;
+    const allowed = p.pause === 0 && (!p.crossing || !waiting || pedestrianMayStart(clock, offset, p.len / speed + 1));
     // Slow down at the end of a sidewalk, rather than instantly reversing at full speed.
     const remaining = p.direction === 1 ? p.len - p.s : p.s;
     const target = allowed ? Math.min(speed, Math.sqrt(2 * 1.5 * remaining)) : 0;

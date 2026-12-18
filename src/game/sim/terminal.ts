@@ -226,6 +226,27 @@ export function connectTerminal(
     line.index = new Map(line.path.map((id, k) => [id, k]));
     bays.push({ label: stop.transitBay ?? "", line: route, stop, path });
   }
+  // Line 22 also calls outbound: replace its closest ordinary outbound stop with the same bay,
+  // and reconnect that part of the route via the existing wired street (no new city wires).
+  if (second) {
+    const line = lines.find((l) => l.def.id === "22");
+    const bay = bays.find((b) => b.line === "22");
+    const old = line?.stops.filter((s) => s.trip === 0 && !s.terminal).sort(
+      (a, b) => Math.hypot(a.x - exit.x, a.z - exit.z) - Math.hypot(b.x - exit.x, b.z - exit.z),
+    )[0];
+    if (!line || !bay || !old) throw new Error("Missing line 22 outbound access");
+    const k = line.path.indexOf(old.edge);
+    const next = line.path[k + 1];
+    const inbound = findPath(net, old.edge, 0, original.id, 0);
+    const outbound = next === undefined ? null : findPath(net, remainder.id, 0, next, 0);
+    if (!inbound || !outbound) throw new Error("No outbound wire connection to Market");
+    line.path.splice(k, 1, ...inbound.edges, ...path, ...outbound.edges.slice(0, -1));
+    const stop: Stop = { ...bay.stop, id: old.id, trip: 0, terminal: false };
+    line.stops[line.stops.indexOf(old)] = stop;
+    const oldAt = allStops.indexOf(old);
+    if (oldAt >= 0) allStops.splice(oldAt, 1);
+    line.index = new Map(line.path.map((id, i) => [id, i]));
+  }
   const at = allStops.indexOf(streetStop);
   for (const bay of bays) {
     const i = allStops.indexOf(bay.stop);
