@@ -7,6 +7,7 @@ import busModel from "@/assets/models/trolleybus.glb.asset.json";
 
 import { ORIGIN_AHEAD, POLE_BASE_AHEAD, POLE_BASE_HEIGHT, POLE_LENGTH, POLE_SPACING } from "../sim/bus";
 import { getGame, getUi } from "../store";
+import { setBodyRotation } from "./busPose";
 
 useGLTF.preload(busModel.url);
 
@@ -259,8 +260,7 @@ export function BusView() {
     BUS_INV.copy(o.matrixWorld).invert();
     if (tilt.current) {
       // body leans out of a turn and dips under braking
-      tilt.current.rotation.z = THREE.MathUtils.clamp(-b.accelLat * 0.012, -0.05, 0.05);
-      tilt.current.rotation.x = THREE.MathUtils.clamp(-b.accelLong * 0.006, -0.025, 0.025);
+      setBodyRotation(tilt.current.rotation, b);
     }
     const p = parts.current;
     spin.current += (b.v / WHEEL_RADIUS) * dt;

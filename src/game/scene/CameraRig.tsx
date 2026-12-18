@@ -4,6 +4,7 @@ import * as THREE from "three";
 
 import { ORIGIN_AHEAD } from "../sim/bus";
 import { getGame, getUi } from "../store";
+import { cockpitPose } from "./busPose";
 
 const want = new THREE.Vector3();
 const look = new THREE.Vector3();
@@ -18,6 +19,7 @@ export function CameraRig() {
     const dt = Math.min(delta, 0.05);
     const b = getGame().bus;
     const mode = getUi().camera;
+    camera.up.set(0, 1, 0);
     const fx = Math.sin(b.heading);
     const fz = Math.cos(b.heading);
     const cx = b.x + fx * ORIGIN_AHEAD;
@@ -35,9 +37,8 @@ export function CameraRig() {
       want.set(cx - Math.sin(h) * back, 4.5, cz - Math.cos(h) * back);
       look.set(cx + fx * 5, 3.0, cz + fz * 5);
     } else if (mode === "cockpit") {
-      // driver's seat: left of centre, just behind the windscreen
-      want.set(cx + fx * 4.5 + fz * 0.68, 2.02, cz + fz * 4.5 - fx * 0.68);
-      look.set(cx + fx * 30 + fz * 0.68, 1.5, cz + fz * 30 - fx * 0.68);
+      // The seat moves with the body dip/roll, not independently through the windscreen.
+      cockpitPose(b, want, look, camera.up);
       fov = 72;
       snap = true;
     } else if (mode === "poles") {
@@ -65,7 +66,6 @@ export function CameraRig() {
       lookNow.lerp(look, 1 - Math.exp(-8 * dt));
     }
     if (mode === "top") camera.up.set(0, 0, -1);
-    else camera.up.set(0, 1, 0);
     camera.lookAt(lookNow);
     if (camera.fov !== fov) {
       camera.fov = fov;
