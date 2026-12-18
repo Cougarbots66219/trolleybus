@@ -7,6 +7,7 @@ import { AVENUES, STREETS, TILES_X, TILES_Z, TILE_W, TILE_H, BOUNDS, tileX, tile
 import { KERB_MARGIN } from "@/game/sim/network";
 import { GREEN, RED, SIGNAL_CYCLE, YELLOW, lightAhead, signalOffset, signalState } from "@/game/sim/signals";
 import { createTraffic, stepTraffic } from "@/game/sim/traffic";
+import { BUS_LANE_HALF_WIDTH, isBusLane } from "@/game/sim/buslanes";
 import { buildTrafficNetwork } from "@/game/sim/game";
 import { NAMED_AVENUES, NAMED_STREETS } from "@/game/sim/streets";
 
@@ -119,7 +120,7 @@ describe("wire network", () => {
   });
   it("wires only the roads the lines run along, and keeps every line connected", () => {
     const g = createGame();
-    expect(g.lines).toHaveLength(7);
+    expect(g.lines).toHaveLength(4);
     const used = new Set(g.lines.flatMap((l) => l.path));
     for (const e of g.net.edges) if (e.kind === "lane") expect(used.has(e.id)).toBe(true);
     for (const line of g.lines) {
@@ -281,6 +282,24 @@ describe("Muni-style lines", () => {
   });
   it("are called after the main road they run along", () => {
     for (const line of createGame(0).lines) expect(line.stops[0]?.name.startsWith(line.def.name)).toBe(true);
+  });
+});
+
+describe("painted bus lanes", () => {
+  it("are painted on some of the wired main streets, not all, and never where cars drive", () => {
+    const lanes = net.edges.filter((e) => e.kind === "lane");
+    const painted = lanes.filter(isBusLane);
+    expect(painted.length).toBeGreaterThan(10);
+    expect(painted.length).toBeLessThan(lanes.length * 0.6);
+    const tnet = buildTrafficNetwork();
+    for (const e of painted.slice(0, 20)) {
+      const a = e.pts[0];
+      if (!a) continue;
+      // the nearest car lane running the same way keeps clear of the paint
+      const alongX = e.heading % 2 === 1;
+      const gaps = tnet.edges.filter((t) => t.kind === "lane" && t.heading === e.heading).map((t) => Math.abs((alongX ? (t.pts[0]?.z ?? 0) - a.z : (t.pts[0]?.x ?? 0) - a.x)));
+      expect(Math.min(...gaps)).toBeGreaterThan(BUS_LANE_HALF_WIDTH + 1);
+    }
   });
 });
 

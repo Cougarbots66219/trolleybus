@@ -141,24 +141,6 @@ export const LINE_SHAPES: LineShape[] = [
     { row: 5, to: 1 },
     { row: 7, to: 0 },
   ]),
-  crosstown("5", 4, [
-    { col: 2, to: -1 },
-    { col: 5, to: 0 },
-    { col: 7, to: 1 },
-    { col: 9, to: 0 },
-  ]),
-  uptown("19", 1, [
-    { row: 2, to: -1 },
-    { row: 4, to: 0 },
-    { row: 6, to: -1 },
-    { row: 7, to: 0 },
-  ]),
-  uptown("28", 10, [
-    { row: 1, to: 1 },
-    { row: 3, to: 0 },
-    { row: 6, to: 1 },
-    { row: 8, to: 0 },
-  ]),
 ];
 
 // one entry per direction: a turning loop is wired one way only, the main road both ways

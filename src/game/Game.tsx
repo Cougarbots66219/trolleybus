@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { playFx, setMuted, startAudio, updateAudio } from "./audio";
 import { installDebug } from "./debug";
 import { Atmosphere } from "./scene/Atmosphere";
+import { BusLanes } from "./scene/BusLanes";
 import { BusView } from "./scene/BusView";
 import { CameraRig } from "./scene/CameraRig";
 import { City } from "./scene/City";
@@ -122,6 +123,7 @@ export default function Game() {
           <City />
         </Suspense>
         <Wires net={net} />
+        <BusLanes net={net} />
         <StopsLayer />
         <StreetSigns />
         <StopLights />
