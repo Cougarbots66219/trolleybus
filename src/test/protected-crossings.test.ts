@@ -18,6 +18,19 @@ import { roadMarkings } from "@/game/sim/roadmarkings";
 const av = AVENUES.find((a) => a.w >= 24)!;
 const st = STREETS.find((s) => s.w >= 24)!;
 describe("protected turns and citywide crossings", () => {
+  it("points road arrows along traffic on the right-hand side in all four directions", () => {
+    const marks = roadMarkings().filter((m) => m.arrowHeading !== undefined);
+    expect(new Set(marks.map((m) => m.arrowHeading))).toEqual(new Set([0, 1, 2, 3]));
+    for (const m of marks) {
+      const heading = m.arrowHeading ?? 0;
+      const road = (heading % 2 === 0 ? AVENUES : STREETS).find(
+        (r) => Math.abs(r.c - (heading % 2 === 0 ? m.x : m.z)) < r.w / 2,
+      );
+      if (!road) throw new Error("Arrow outside its road");
+      const off = (heading % 2 === 0 ? m.x : m.z) - road.c;
+      expect(Math.sign(off)).toBe(heading === 0 || heading === 3 ? -1 : 1);
+    }
+  });
   it("provides protected left turns at selected trunk crossings, not everywhere", () => {
     expect(protectedAt(av.c, st.c)).toBe(true);
     const narrow = AVENUES.find((a) => a.w < 24)!;
@@ -59,7 +72,7 @@ describe("protected turns and citywide crossings", () => {
       expect(
         marks.some(
           (m) =>
-            Math.abs(m.z - (street.c + side * (street.w / 2 + 1.5))) < 0.01 &&
+            Math.abs(m.z - (street.c + side * (street.w / 2 + 1.75))) < 0.01 &&
             Math.abs(m.x - narrow.c) < narrow.w / 2 &&
             m.d === 2.5,
         ),

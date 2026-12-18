@@ -143,7 +143,7 @@ function addSpan(
 function buildSuspension(net: Network): Suspension {
   const out: Suspension = { poles: [], cables: [], hangers: [], insulators: [], curvePieces: [] };
   const s: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
-  const terminalEdges = new Set(getGame().terminal.edges);
+  const terminalEdges = new Set(getGame().terminals.flatMap((t) => t.edges));
   for (const id of terminalEdges) {
     const e = net.edges[id];
     if (!e || e.len < 3) continue;

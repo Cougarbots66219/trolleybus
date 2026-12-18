@@ -17,3 +17,11 @@
 - [x] Add crosswalks and pedestrian lights across the city
 - [x] Add other buses driving in traffic
 - [x] Investigate and fix unnecessary stops on every trip
+
+- [x] Add a second off-street transit center for lines 1 and 22, keeping 14 and 30 at Chambers
+- [x] Check both centers, line connections, boarding, map markers and signs
+- [x] Clean up crosswalk appearance and alignment
+- [x] Move corner street-name and traffic-signal posts back from the curb
+- [x] Turn-blockage investigation withdrawn by the user
+- [x] Give other buses fixed routes and distinct liveries
+- [x] Correct road arrows to follow lane direction

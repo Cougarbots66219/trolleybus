@@ -187,7 +187,8 @@ describe("wire network", () => {
     for (const e of net.edges) {
       if (e.kind !== "right") continue;
       if (e.junction === -1) {
-        const terminal = createGame().terminal;
+        const terminal = createGame().terminals.find((t) => t.edges.includes(e.id));
+        if (!terminal) throw new Error("Terminal wire missing its plaza");
         expect(terminal.edges).toContain(e.id);
         for (const p of e.pts) {
           expect(p.x).toBeGreaterThanOrEqual(terminal.site.minX);
@@ -448,8 +449,9 @@ describe("street names", () => {
         );
         if (!own || !crossing) throw new Error(`stop "${st.name}" is not named after two roads`);
         if (st.transitBay) {
-          expect(st.name).toBe(createGame().terminal.streetName);
-          expect(createGame().terminal.bays.some((b) => b.stop.key === st.key)).toBe(true);
+          const terminal = createGame().terminals.find((t) => t.name === st.transitCenter);
+          expect(st.name).toBe(terminal?.streetName);
+          expect(terminal?.bays.some((b) => b.stop.key === st.key)).toBe(true);
           return;
         }
         // the bus stands on the first road, and no other cross street is nearer than the second

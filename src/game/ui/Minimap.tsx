@@ -64,13 +64,15 @@ export function Minimap() {
           ctx.stroke();
         }
       }
-      const hub = g.terminal.site;
-      const hx = X((hub.minX + hub.maxX) / 2),
-        hz = Z((hub.minZ + hub.maxZ) / 2);
-      ctx.fillStyle = col("--primary");
-      ctx.fillRect(hx - 3, hz - 3, 6, 6);
-      ctx.font = "bold 8px sans-serif";
-      ctx.fillText("TC", hx + 5, hz + 3);
+      for (const terminal of g.terminals) {
+        const hub = terminal.site;
+        const hx = X((hub.minX + hub.maxX) / 2),
+          hz = Z((hub.minZ + hub.maxZ) / 2);
+        ctx.fillStyle = col("--primary");
+        ctx.fillRect(hx - 3, hz - 3, 6, 6);
+        ctx.font = "bold 8px sans-serif";
+        ctx.fillText("TC", hx + 5, hz + 3);
+      }
       const b = g.bus;
       const fx = Math.sin(b.heading);
       const fz = Math.cos(b.heading);

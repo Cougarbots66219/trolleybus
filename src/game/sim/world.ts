@@ -77,11 +77,17 @@ export interface Box {
 
 /** A redeveloped block beside Chambers Street, reserved for the off-street terminal. */
 export const TERMINAL_SITE: Box = { minX: -1267, maxX: -1202, minZ: 753, maxZ: 807 };
+export const SECOND_TERMINAL_SITE: Box = {
+  minX: -3566.5,
+  maxX: -3501.5,
+  minZ: -612.8,
+  maxZ: -558.8,
+};
+export const TERMINAL_SITES = [TERMINAL_SITE, SECOND_TERMINAL_SITE];
 export const overlapsTerminal = (b: Box) =>
-  b.minX < TERMINAL_SITE.maxX &&
-  b.maxX > TERMINAL_SITE.minX &&
-  b.minZ < TERMINAL_SITE.maxZ &&
-  b.maxZ > TERMINAL_SITE.minZ;
+  TERMINAL_SITES.some(
+    (s) => b.minX < s.maxX && b.maxX > s.minX && b.minZ < s.maxZ && b.maxZ > s.minZ,
+  );
 
 const data = raw as {
   buildings: number[][];

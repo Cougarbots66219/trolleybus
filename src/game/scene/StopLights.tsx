@@ -29,7 +29,7 @@ const HEAD_HALF_D = 0.15;
 const LAMP_HALF = 0.26;
 const LAMP_STEP = 0.62;
 /** The post stands this far behind the kerb and past the corner, and the lamps sit above the street sign blades. */
-const POST_BACK = 0.6;
+const POST_BACK = 2;
 const POST_ALONG = 2.4;
 
 const SIGN_Y = 2.7;

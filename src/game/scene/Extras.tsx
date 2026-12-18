@@ -27,41 +27,120 @@ export function TrafficView() {
   const bus = useGLTF(busModel.url);
   const batches = useMemo(
     () =>
-      [a.scene, b.scene, c.scene, d.scene, bus.scene].map((source, look) => {
-        source.updateMatrixWorld(true);
-        const cars = getGame()
-          .traffic.cars.map((car, i) => ({ car, i }))
-          .filter(({ car }) =>
-            look === 4 ? car.kind === "bus" : car.kind === "car" && car.look % 4 === look,
-          )
-          .map(({ i }) => i);
-        const meshes: THREE.InstancedMesh[] = [];
-        const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
-        source.traverse((o) => {
-          if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
-          const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
-          if (look === 4) geo.translate(0, -0.2, 0);
-          const list = parts.get(o.material) ?? [];
-          list.push(geo);
-          parts.set(o.material, list);
-        });
-        for (const [mat, list] of parts) {
-          const geo = mergeGeometries(list);
-          list.forEach((g) => g.dispose());
-          if (!geo) continue;
-          const mesh = new THREE.InstancedMesh(geo, mat, cars.length);
-          mesh.castShadow = true;
-          mesh.frustumCulled = false;
-          meshes.push(mesh);
-        }
-        return { cars, meshes };
-      }),
-    [a.scene, b.scene, c.scene, d.scene, bus.scene],
+      [a.scene, b.scene, c.scene, d.scene, bus.scene, bus.scene, bus.scene, bus.scene].map(
+        (source, look) => {
+          source.updateMatrixWorld(true);
+          const cars = getGame()
+            .traffic.cars.map((car, i) => ({ car, i }))
+            .filter(({ car }) =>
+              look >= 4
+                ? car.kind === "bus" && car.route === ["1", "14", "22", "30"][look - 4]
+                : car.kind === "car" && car.look % 4 === look,
+            )
+            .map(({ i }) => i);
+          const meshes: THREE.InstancedMesh[] = [];
+          const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+          source.traverse((o) => {
+            if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
+            const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+            if (look >= 4) geo.translate(0, -0.2, 0);
+            const list = parts.get(o.material) ?? [];
+            list.push(geo);
+            parts.set(o.material, list);
+          });
+          for (const [mat, list] of parts) {
+            const geo = mergeGeometries(list);
+            list.forEach((g) => g.dispose());
+            if (!geo) continue;
+            const paint =
+              look >= 4 &&
+              (mat.name === "exterior" || mat.name.includes("paint") || mat.name.includes("body"));
+            const material = paint ? mat.clone() : mat;
+            if (paint && material instanceof THREE.MeshStandardMaterial) {
+              material.color.set(
+                ["#128b98", "#bc3930", "#674ba5", "#267c4c"][look - 4] ?? "#128b98",
+              );
+              material.onBeforeCompile = (shader) => {
+                shader.vertexShader = "varying vec3 vFleet;\n" + shader.vertexShader;
+                shader.vertexShader = shader.vertexShader.replace(
+                  "#include <begin_vertex>",
+                  "#include <begin_vertex>\nvFleet=position;",
+                );
+                shader.fragmentShader = "varying vec3 vFleet;\n" + shader.fragmentShader;
+                shader.fragmentShader = shader.fragmentShader.replace(
+                  "#include <color_fragment>",
+                  "#include <color_fragment>\nif(vFleet.y>1.65)diffuseColor.rgb=vec3(0.88,0.91,0.88); if(abs(vFleet.y-1.5)<0.065)diffuseColor.rgb=vec3(1.0,0.65,0.14);",
+                );
+              };
+              material.customProgramCacheKey = () => "fleet-stripe-v1";
+            }
+            const mesh = new THREE.InstancedMesh(geo, material, cars.length);
+            mesh.castShadow = true;
+            mesh.frustumCulled = false;
+            meshes.push(mesh);
+          }
+          if (look >= 4) {
+            const cv = document.createElement("canvas");
+            cv.width = 512;
+            cv.height = 128;
+            const ctx = cv.getContext("2d");
+            if (ctx) {
+              ctx.fillStyle = "#101619";
+              ctx.fillRect(0, 0, 512, 128);
+              ctx.fillStyle = "#ffae39";
+              ctx.font = "bold 56px sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillText(
+                ["1 MARKET", "14 HARBOR", "22 PARK", "30 BOWERY"][look - 4] ?? "TRANSIT",
+                256,
+                83,
+              );
+            }
+            const map = new THREE.CanvasTexture(cv);
+            map.colorSpace = THREE.SRGBColorSpace;
+            const mat = new THREE.MeshBasicMaterial({
+              map,
+              side: THREE.DoubleSide,
+              toneMapped: false,
+            });
+            const front = new THREE.PlaneGeometry(2.2, 0.45);
+            front.translate(0, 2.8, 6.18);
+            const side = new THREE.PlaneGeometry(2.6, 0.45);
+            side.rotateY(Math.PI / 2);
+            side.translate(1.32, 2.75, 3.5);
+            for (const geo of [front, side]) {
+              const mesh = new THREE.InstancedMesh(geo, mat, cars.length);
+              mesh.frustumCulled = false;
+              meshes.push(mesh);
+            }
+          }
+          return { cars, meshes };
+        },
+      ),
+    [a.scene, b.scene, c.scene, d.scene, bus.scene, bus.scene, bus.scene, bus.scene],
   );
   const lamps = useMemo(() => new THREE.InstancedMesh(BLINKER_BOX, BLINKER_MAT, 408), []);
   const transform = useMemo(() => new THREE.Object3D(), []);
   useEffect(
-    () => () => batches.forEach((batch) => batch.meshes.forEach((mesh) => mesh.geometry.dispose())),
+    () => () => {
+      const owned = new Set<THREE.Material>();
+      batches.forEach((batch) =>
+        batch.meshes.forEach((mesh) => {
+          mesh.geometry.dispose();
+          const mat = mesh.material as THREE.MeshStandardMaterial;
+          if (
+            mat.customProgramCacheKey() === "fleet-stripe-v1" ||
+            mat.map instanceof THREE.CanvasTexture
+          )
+            owned.add(mat);
+        }),
+      );
+      owned.forEach((mat) => {
+        const m = mat as THREE.MeshStandardMaterial;
+        if (m.map instanceof THREE.CanvasTexture) m.map.dispose();
+        m.dispose();
+      });
+    },
     [batches],
   );
   useFrame(() => {

@@ -187,8 +187,9 @@ export function Menu() {
               <p>
                 <span className="text-foreground">Chambers Transit Center</span>: enter the
                 off-street plaza at {g.terminal.streetName}. Line 14 uses Bay A; line 30 uses Bay B.
-                Follow the wired loop back out. Ordinary street stops use the original sidewalk;
-                only selected stops have bulge-outs.
+                Market Transit Center serves lines 1 and 22. Follow the wired loops back out.
+                Ordinary street stops use the original sidewalk; only selected stops have
+                bulge-outs.
               </p>
             </div>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">

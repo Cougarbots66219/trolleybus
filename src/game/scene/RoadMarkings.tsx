@@ -29,6 +29,34 @@ export function RoadMarkings() {
         c = { x, z, pos: [], col: [] };
         chunks.set(key, c);
       }
+      if (m.arrowHeading !== undefined) {
+        const angle = (m.arrowHeading * Math.PI) / 2,
+          fx = Math.sin(angle),
+          fz = Math.cos(angle),
+          rx = -fz,
+          rz = fx;
+        const triangle = (points: number[][]) => {
+          for (const [u = 0, v = 0] of points)
+            c?.pos.push(m.x + rx * u + fx * v, 0.09, m.z + rz * u + fz * v);
+          for (let i = 0; i < 3; i++) c?.col.push(0.72, 0.72, 0.68);
+        };
+        triangle([
+          [-0.15, -2],
+          [0.15, -2],
+          [0.15, 0.8],
+        ]);
+        triangle([
+          [-0.15, -2],
+          [0.15, 0.8],
+          [-0.15, 0.8],
+        ]);
+        triangle([
+          [-0.7, 0.4],
+          [0, 2],
+          [0.7, 0.4],
+        ]);
+        continue;
+      }
       const x0 = m.x - m.w / 2,
         x1 = m.x + m.w / 2,
         z0 = m.z - m.d / 2,

@@ -57,6 +57,7 @@ function read(g: Game) {
     served: g.served,
     stop: st?.name ?? "",
     transitBay: st?.transitBay ?? "",
+    transitCenter: st?.transitCenter ?? "",
     terminal: g.activeStop === g.tripEnd,
     line: g.lines[g.line]?.def.id ?? "",
     dest: destination(g),
@@ -243,7 +244,7 @@ export function Hud() {
           </div>
           {s.transitBay && (
             <div className="mt-1 text-sm font-semibold text-primary">
-              Chambers Transit Center · Bay {s.transitBay}
+              {s.transitCenter} · Bay {s.transitBay}
             </div>
           )}
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-sm">

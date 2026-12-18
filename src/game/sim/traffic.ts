@@ -1,5 +1,6 @@
 // Background traffic: cars follow the inner lanes, queue behind each other and the bus,
 // and take turns at junctions. Pure TypeScript.
+import { buildLines } from "./lines";
 import { type Network, type Sample, pointAt } from "./network";
 import {
   type Control,
@@ -23,6 +24,9 @@ export interface Car {
   heading: number;
   look: number;
   kind: "car" | "bike" | "bus";
+  route: string;
+  routePath: number[];
+  routeIndex: number;
   /** at a stop sign: the car has come to a halt and may go when the way is clear */
   waited: boolean;
   /** turn signal: -1 left, 1 right, 0 off */
@@ -52,6 +56,7 @@ const RIGHT_LANE_AHEAD = 45;
 const tmp: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 
 export function createTraffic(net: Network, count: number, bikes = 0, buses = 0): Traffic {
+  const lines = buses > 0 ? buildLines(net).lines : [];
   const lanes = net.edges.filter((e) => e.kind === "lane" && e.len > 30);
   const cars: Car[] = [];
   for (let i = 0; i < count && lanes.length > 0; i++) {
@@ -69,10 +74,26 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0)
       heading: Math.atan2(tmp.tx, tmp.tz),
       look: i,
       kind: i >= count - bikes ? "bike" : i >= count - bikes - buses ? "bus" : "car",
+      route: "",
+      routePath: [],
+      routeIndex: 0,
       waited: false,
       signal: 0,
       lat: 0,
     });
+  }
+  for (const [i, c] of cars.filter((c) => c.kind === "bus").entries()) {
+    const line = lines[i % lines.length];
+    if (!line) continue;
+    c.route = line.def.id;
+    c.routePath = line.path;
+    c.routeIndex = Math.floor((i * line.path.length) / Math.max(1, buses));
+    c.edge = line.path[c.routeIndex] ?? c.edge;
+    c.s = 1;
+    pointAt(net.edges[c.edge]!, c.s, tmp);
+    c.x = tmp.x;
+    c.z = tmp.z;
+    c.heading = Math.atan2(tmp.tx, tmp.tz);
   }
   return {
     net,
@@ -105,13 +126,15 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
   });
   if (near.length === 0) return;
   for (const c of far) {
-    const e = near[Math.floor(Math.random() * near.length)];
+    const choices = c.routePath.length ? near.filter((e) => c.routePath.includes(e.id)) : near;
+    const e = choices[Math.floor(Math.random() * choices.length)];
     if (!e) continue;
     const s = 8 + Math.random() * (e.len - 20);
     pointAt(e, s, tmp);
     if (Math.hypot(tmp.x - bx, tmp.z - bz) < SPAWN_MIN - 30) continue;
     if (cars.some((o) => o !== c && o.edge === e.id && Math.abs(o.s - s) < 14)) continue;
     c.edge = e.id;
+    if (c.routePath.length) c.routeIndex = c.routePath.indexOf(e.id);
     c.s = s;
     c.v = (c.kind === "bike" ? 4.5 : CRUISE) * 0.6;
     c.next = -1;
@@ -159,7 +182,9 @@ export function stepTraffic(
     if (!e) continue;
     if (c.next < 0) {
       const outs = net.nodes[e.to]?.out ?? [];
-      c.next = outs[Math.floor(Math.random() * outs.length)] ?? -1;
+      c.next = c.routePath.length
+        ? (c.routePath[(c.routeIndex + 1) % c.routePath.length] ?? -1)
+        : (outs[Math.floor(Math.random() * outs.length)] ?? -1);
     }
     let gap = Infinity;
     for (const o of cars) {
@@ -233,6 +258,7 @@ export function stepTraffic(
         c.s -= e.len;
         c.waited = false;
         c.edge = nextEdge.id;
+        if (c.routePath.length) c.routeIndex = (c.routeIndex + 1) % c.routePath.length;
         c.next = -1;
       }
     }
@@ -240,7 +266,9 @@ export function stepTraffic(
     if (cur) {
       if (c.next < 0) {
         const outs = net.nodes[cur.to]?.out ?? [];
-        c.next = outs[Math.floor(Math.random() * outs.length)] ?? -1;
+        c.next = c.routePath.length
+          ? (c.routePath[(c.routeIndex + 1) % c.routePath.length] ?? -1)
+          : (outs[Math.floor(Math.random() * outs.length)] ?? -1);
       }
       // blinkers: on before the turn and through it
       const turn = cur.kind === "lane" ? net.edges[c.next]?.kind : cur.kind;

@@ -47,4 +47,4 @@ use the editor.
 - **Wire network.** Wires, guidance and traffic all come from `buildNetwork` in `sim/network.ts`; wire meshes are generated from the same edges the poles track, so never place wires by hand.
 - **Dev hooks.** In dev, `window.__game` exposes the game, `sim(seconds, input)`, `place`, `dewire`; URL params `?start=1&lite=1&cam=chase|cockpit|poles|top|side&time=&weather=`. Check renders with `verify.py --renderer lavapipe` and `lite=1`: the full scene is too heavy for the sandbox's CPU renderer.
 
-- **Terminal redevelopment.** `sim/terminal.ts` connects off-street bays to the route graph; `TERMINAL_SITE` in `sim/world.ts` controls both collision clearance and the city shader cutout. Why: the plaza must replace the same buildings visually and physically.
+- **Terminal redevelopment.** `sim/terminal.ts` connects off-street bays to the route graph; `TERMINAL_SITES` in `sim/world.ts` controls both plazas’ collision clearance and the city shader cutouts. Why: the plaza must replace the same buildings visually and physically.

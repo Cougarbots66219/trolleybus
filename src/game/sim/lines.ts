@@ -22,6 +22,7 @@ export interface Stop {
   bulgeOut: boolean;
   /** Off-street boarding bay, absent at ordinary street stops. */
   transitBay?: string;
+  transitCenter?: string;
   edge: number;
   s: number;
   shelter: boolean;

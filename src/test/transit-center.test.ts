@@ -5,11 +5,44 @@ import { findPath, pointAt } from "@/game/sim/network";
 import { roadMarkings } from "@/game/sim/roadmarkings";
 import { GREEN, RED, signalState, pedestrianState } from "@/game/sim/signals";
 import { createStreetLife, stepStreetLife } from "@/game/sim/streetlife";
-import { createTraffic, stepTraffic } from "@/game/sim/traffic";
+import { createTraffic, recycleTraffic, stepTraffic } from "@/game/sim/traffic";
 import { AVENUES, STREETS, OBSTACLES, TERMINAL_SITE, overlapsTerminal } from "@/game/sim/world";
 import { isBusLane } from "@/game/sim/buslanes";
 
 describe("off-street terminal", () => {
+  it("provides exactly two centers with a wired bay for every line", () => {
+    const g = createGame();
+    expect(g.terminals).toHaveLength(2);
+    expect(g.terminals[1]?.bays.map((b) => b.line)).toEqual(["1", "22"]);
+    expect(g.terminals.flatMap((t) => t.bays.map((b) => b.line)).sort()).toEqual(
+      g.lines.map((l) => l.def.id).sort(),
+    );
+    for (const line of g.lines) {
+      expect(line.stops.some((s) => !!s.transitCenter)).toBe(true);
+      for (let i = 0; i < line.path.length; i++)
+        expect(g.net.edges[line.path[i] ?? -1]?.to).toBe(
+          g.net.edges[line.path[(i + 1) % line.path.length] ?? -1]?.from,
+        );
+      for (const stop of line.stops) expect(line.path).toContain(stop.edge);
+    }
+  });
+  it("guides line 1 into and back out of its new center along its connected route", () => {
+    const g = createGame(0, 1);
+    g.traffic.cars = [];
+    g.streetLife.walkers = [];
+    startShift(g);
+    const stop = g.stops.find((s) => s.transitCenter === "Market Transit Center");
+    if (!stop) throw new Error("Missing Market bay");
+    g.activeStop = g.stops.indexOf(stop);
+    const bay = g.terminals[1]?.bays.find((b) => b.line === "1");
+    if (!bay) throw new Error("Missing line 1 loop");
+    for (const id of bay.path) {
+      placeOnWire(g.bus, g.net, id, 1);
+      stepGame(g, { throttle: 0, brake: 0, steer: 0, handbrake: true }, 0.3);
+      expect(g.nav.path).not.toBeNull();
+      for (const e of g.nav.path?.edges ?? []) expect(g.lines[0]?.path).toContain(e);
+    }
+  });
   it("provides separate wired bays for 14 and 30, connected to each line", () => {
     const g = createGame();
     expect(g.terminal.bays.map((b) => b.line)).toEqual(["14", "30"]);
@@ -31,7 +64,7 @@ describe("off-street terminal", () => {
     expect(OBSTACLES.some(overlapsTerminal)).toBe(false);
   });
   it("boards passengers in each bay without colliding with former buildings", () => {
-    for (const index of [1, 3]) {
+    for (const index of [0, 1, 2, 3]) {
       const g = createGame(index, index === 1 ? 1 : 0);
       g.traffic.cars = [];
       g.streetLife.walkers = [];
@@ -55,6 +88,27 @@ describe("off-street terminal", () => {
 });
 
 describe("street improvements", () => {
+  it("keeps other buses on fixed connected lines through turns and recycling", () => {
+    const g = createGame(),
+      t = createTraffic(g.traffic.net, 6, 0, 6);
+    expect(new Set(t.cars.map((c) => c.route))).toEqual(new Set(["1", "14", "22", "30"]));
+    for (const bus of t.cars) {
+      expect(bus.routePath.length).toBeGreaterThan(20);
+      const index = bus.routePath.findIndex(
+        (id) => t.net.edges[id]?.kind === "left" || t.net.edges[id]?.kind === "right",
+      );
+      bus.routeIndex = index;
+      bus.edge = bus.routePath[index] ?? -1;
+      bus.s = (t.net.edges[bus.edge]?.len ?? 0) - 0.01;
+      bus.next = -1;
+      bus.v = 2;
+      const expected = bus.routePath[(index + 1) % bus.routePath.length];
+      stepTraffic(t, 1 / 60, [], 0);
+      expect(bus.edge).toBe(expected);
+    }
+    recycleTraffic(t, g.bus.x, g.bus.z);
+    for (const bus of t.cars) expect(bus.routePath).toContain(bus.edge);
+  });
   it("keeps street stop platforms and the boarding bus clear of every side road", () => {
     for (const st of createGame().allStops) {
       if (st.transitBay) continue;

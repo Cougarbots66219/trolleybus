@@ -89,6 +89,7 @@ export interface Game {
   /** every stop of every line, for drawing */
   allStops: Stop[];
   terminal: Terminal;
+  terminals: Terminal[];
   streetLife: StreetLife;
   phase: "menu" | "driving" | "summary";
   clock: number;
@@ -157,6 +158,7 @@ interface City {
   allStops: Stop[];
   stopBulbs: Bulb[];
   terminal: Terminal;
+  terminals: Terminal[];
 }
 let city: City | null = null;
 /** The wires, traffic lanes and lines never change, so they are built once. */
@@ -165,12 +167,13 @@ function getCity(): City {
     const net = buildNetwork(GRID_AVENUES, GRID_STREETS, wireOffset, 11, wiredLink);
     const built = buildLines(net);
     const terminal = connectTerminal(net, built.lines, built.allStops);
+    const terminals = [terminal, connectTerminal(net, built.lines, built.allStops, true)];
     built.stopBulbs = built.allStops.flatMap((st) => {
       const e = net.edges[st.edge];
       const bulb = st.bulgeOut && e ? stopBulb(e, st.s) : null;
       return bulb ? [bulb] : [];
     });
-    city = { net, terminal, trafficNet: buildTrafficNetwork(), ...built };
+    city = { net, terminal, terminals, trafficNet: buildTrafficNetwork(), ...built };
   }
   return city;
 }
@@ -192,7 +195,7 @@ export function destination(g: Game): string {
 
 /** A fresh bus waiting at the terminal where the chosen trip of the chosen line begins. */
 export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
-  const { net, trafficNet, lines, allStops, terminal } = getCity();
+  const { net, trafficNet, lines, allStops, terminal, terminals } = getCity();
   const line = lines[lineIndex] ?? lines[0];
   if (!line) throw new Error("no lines");
   const bus = createBus(0, 0, 0);
@@ -218,6 +221,7 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
     stops: line.stops,
     allStops,
     terminal,
+    terminals,
     streetLife: createStreetLife(trafficNet, bus.x, bus.z),
     phase: "menu",
     clock: 0,
@@ -286,9 +290,18 @@ function navPosition(g: Game): { edge: number; s: number } | null {
 /** The way to a stop along the line's own route; null when the bus has left the route or passed the stop. */
 function pathAlongLine(g: Game, edge: number, s: number, stop: Stop): Path | null {
   const line = g.lines[g.line];
-  const at = line?.index.get(edge);
+  let at = line?.index.get(edge);
   const goal = line?.index.get(stop.edge);
   if (!line || at === undefined || goal === undefined) return null;
+  // A terminal detour can reuse a street edge: use its occurrence nearest ahead of this stop.
+  for (const [i, id] of line.path.entries()) {
+    if (
+      id === edge &&
+      (goal - i + line.path.length) % line.path.length <
+        (goal - at + line.path.length) % line.path.length
+    )
+      at = i;
+  }
   if (at === goal) return stop.s >= s ? { edges: [edge], dist: stop.s - s } : null;
   const n = line.path.length;
   const steps = (goal - at + n) % n;

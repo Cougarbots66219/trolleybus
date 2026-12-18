@@ -1,7 +1,7 @@
 // A bounded pool of walkers on sidewalks and signal-controlled crosswalks.
 import { type Network, type Pt, pointAt } from "./network";
 import { signalOffset, pedestrianMayStart } from "./signals";
-import { AVENUES, STREETS, TERMINAL_SITE } from "./world";
+import { AVENUES, STREETS, TERMINAL_SITES } from "./world";
 
 export interface Walker {
   a: Pt;
@@ -59,12 +59,8 @@ export function createStreetLife(net: Network, bx: number, bz: number): StreetLi
     const p = { x: a.x - a.tz * r, z: a.z + a.tx * r },
       q = { x: b.x - b.tz * r, z: b.z + b.tx * r };
     if (
-      [p, q].some(
-        (p) =>
-          p.x > TERMINAL_SITE.minX &&
-          p.x < TERMINAL_SITE.maxX &&
-          p.z > TERMINAL_SITE.minZ &&
-          p.z < TERMINAL_SITE.maxZ,
+      [p, q].some((p) =>
+        TERMINAL_SITES.some((s) => p.x > s.minX && p.x < s.maxX && p.z > s.minZ && p.z < s.maxZ),
       )
     )
       continue;

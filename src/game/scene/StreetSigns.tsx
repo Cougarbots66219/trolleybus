@@ -13,12 +13,12 @@ const CELL_W = 384;
 const CELL_H = 80;
 const BLADE_HALF = 1.25;
 const BLADE_H = 0.52;
-const POST_H = 4.5;
+const POST_H = 5.2;
 const POST_HALF = 0.04;
-const AVENUE_BLADE_Y = 4.2;
-const STREET_BLADE_Y = 3.62;
+const AVENUE_BLADE_Y = 4.9;
+const STREET_BLADE_Y = 4.3;
 /** How far behind the kerb the sign post stands. */
-const POST_BACK = 0.7;
+const POST_BACK = 2;
 
 interface Atlas {
   texture: THREE.CanvasTexture;
@@ -78,23 +78,65 @@ class SignBuilder {
   idx: number[] = [];
 
   /** A flat panel centred on (x, y, z), facing (nx, nz), `half` wide each way and `h` tall. */
-  panel(x: number, y: number, z: number, nx: number, nz: number, half: number, h: number, uv: [number, number, number, number]) {
+  panel(
+    x: number,
+    y: number,
+    z: number,
+    nx: number,
+    nz: number,
+    half: number,
+    h: number,
+    uv: [number, number, number, number],
+  ) {
     // to someone facing the panel, "right" is (nz, -nx): text then reads left to right
     const rx = nz;
     const rz = -nx;
     const base = this.pos.length / 3;
     const [u0, v0, u1, v1] = uv;
-    this.pos.push(x - rx * half, y - h / 2, z - rz * half, x + rx * half, y - h / 2, z + rz * half, x + rx * half, y + h / 2, z + rz * half, x - rx * half, y + h / 2, z - rz * half);
+    this.pos.push(
+      x - rx * half,
+      y - h / 2,
+      z - rz * half,
+      x + rx * half,
+      y - h / 2,
+      z + rz * half,
+      x + rx * half,
+      y + h / 2,
+      z + rz * half,
+      x - rx * half,
+      y + h / 2,
+      z - rz * half,
+    );
     this.uvs.push(u0, v0, u1, v0, u1, v1, u0, v1);
     for (let i = 0; i < 4; i++) this.nor.push(nx, 0, nz);
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 
   /** A sign post with the avenue's name on the upper blade and the street's on the lower one. */
-  sign(x: number, z: number, avenue: [number, number, number, number], street: [number, number, number, number], post: [number, number]) {
+  sign(
+    x: number,
+    z: number,
+    avenue: [number, number, number, number],
+    street: [number, number, number, number],
+    post: [number, number],
+  ) {
     const grey: [number, number, number, number] = [post[0], post[1], post[0], post[1]];
-    for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      this.panel(x + nx * POST_HALF, POST_H / 2, z + nz * POST_HALF, nx, nz, POST_HALF, POST_H, grey);
+    for (const [nx, nz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      this.panel(
+        x + nx * POST_HALF,
+        POST_H / 2,
+        z + nz * POST_HALF,
+        nx,
+        nz,
+        POST_HALF,
+        POST_H,
+        grey,
+      );
     }
     // each blade runs along the road it names and reads from both sides
     for (const side of [1, -1]) {
@@ -120,7 +162,13 @@ export function StreetSigns() {
   const { chunks, material, atlas } = useMemo(() => {
     const atlas = makeAtlas([...NAMED_AVENUES, ...NAMED_STREETS].map((r) => r.name));
     atlas.texture.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
-    const material = new THREE.MeshStandardMaterial({ map: atlas.texture, roughness: 0.6, emissive: 0xffffff, emissiveMap: atlas.texture, emissiveIntensity: 0.16 });
+    const material = new THREE.MeshStandardMaterial({
+      map: atlas.texture,
+      roughness: 0.6,
+      emissive: 0xffffff,
+      emissiveMap: atlas.texture,
+      emissiveIntensity: 0.16,
+    });
     const builders = new Map<string, { x: number; z: number; b: SignBuilder }>();
     for (const a of NAMED_AVENUES) {
       for (const s of NAMED_STREETS) {
@@ -136,7 +184,13 @@ export function StreetSigns() {
         const su = atlas.cell.get(s.name);
         if (!au || !su) continue;
         for (const side of [1, -1]) {
-          chunk.b.sign(a.c + side * (a.w / 2 + POST_BACK), s.c + side * (s.w / 2 + POST_BACK), au, su, atlas.post);
+          chunk.b.sign(
+            a.c + side * (a.w / 2 + POST_BACK),
+            s.c + side * (s.w / 2 + POST_BACK),
+            au,
+            su,
+            atlas.post,
+          );
         }
       }
     }

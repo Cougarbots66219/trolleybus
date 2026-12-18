@@ -8,10 +8,21 @@ import { viewRange } from "../view";
 
 /** An off-street paved terminal with two covered, wired boarding bays. */
 export function TransitCenter() {
+  return (
+    <>
+      {getGame().terminals.map((terminal) => (
+        <Center key={terminal.name} terminal={terminal} />
+      ))}
+    </>
+  );
+}
+function Center({ terminal }: { terminal: ReturnType<typeof getGame>["terminal"] }) {
   const root = useRef<THREE.Group>(null);
   const { weather, quality } = useUi();
-  const terminal = getGame().terminal;
+
   const built = useMemo(() => {
+    const dx = terminal.site.minX + 1267,
+      dz = terminal.site.minZ - 753;
     const group = new THREE.Group();
     group.name = "Off-street transit center";
     const materials = [
@@ -24,21 +35,21 @@ export function TransitCenter() {
     const parts: THREE.BufferGeometry[][] = materials.map(() => []);
     const box = (mat: number, x: number, y: number, z: number, w: number, h: number, d: number) => {
       const g = new THREE.BoxGeometry(w, h, d);
-      g.translate(x, y, z);
+      g.translate(x + dx, y, z + dz);
       parts[mat]?.push(g);
     };
     const s = terminal.site;
     box(
       0,
-      (s.minX + s.maxX) / 2,
+      (s.minX + s.maxX) / 2 - dx,
       0.025,
-      (s.minZ + 812.2) / 2,
+      (s.minZ - dz + 812.2) / 2,
       s.maxX - s.minX,
       0.09,
-      812.2 - s.minZ,
+      812.2 - (s.minZ - dz),
     );
     for (const bay of terminal.bays) {
-      const z = bay.stop.z;
+      const z = bay.stop.z - dz;
       box(1, -1231, 0.135, z - 4.4, 20, 0.27, 5);
       box(3, -1231, 0.28, z - 2.15, 20, 0.025, 0.5);
       box(2, -1231, 3.9, z - 4.7, 23, 0.22, 4.8);
@@ -98,23 +109,23 @@ export function TransitCenter() {
         new THREE.PlaneGeometry(w, h),
         new THREE.MeshStandardMaterial({ map: texture, side: THREE.DoubleSide, roughness: 0.6 }),
       );
-      mesh.position.set(x, y, z);
+      mesh.position.set(x + dx, y, z + dz);
       mesh.rotation.y = yaw;
       group.add(mesh);
     };
     for (const bay of terminal.bays)
       sign(
         `BAY ${bay.label}  ·  LINE ${bay.line}`,
-        "CHAMBERS TRANSIT CENTER",
+        terminal.name.toUpperCase(),
         -1231,
         3.6,
-        bay.stop.z - 2.25,
+        bay.stop.z - dz - 2.25,
         12,
         1.1,
       );
     sign(
-      "CHAMBERS TRANSIT CENTER",
-      "14 HARBOR · 30 BOWERY  /  ENTRY →",
+      terminal.name.toUpperCase(),
+      terminal.bays.map((b) => `LINE ${b.line}`).join(" · ") + "  /  ENTRY →",
       -1204,
       4.5,
       799,
@@ -124,7 +135,7 @@ export function TransitCenter() {
     );
     // The entrance sign post is separate because the merged batches are already built.
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.2, 0.18), materials[2]);
-    post.position.set(-1204, 2.1, 799);
+    post.position.set(-1204 + dx, 2.1, 799 + dz);
     group.add(post);
     return { group, textures, materials };
   }, [terminal]);
@@ -145,7 +156,10 @@ export function TransitCenter() {
   useFrame(({ camera }) => {
     if (root.current)
       root.current.visible =
-        Math.hypot(camera.position.x + 1231, camera.position.z - 783) <
+        Math.hypot(
+          camera.position.x - (terminal.site.minX + 36),
+          camera.position.z - (terminal.site.minZ + 30),
+        ) <
         viewRange(weather, quality) + 60;
   });
   return (

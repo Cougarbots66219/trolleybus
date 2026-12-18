@@ -36,7 +36,7 @@ function turnOnto(g: Game): string {
   const end = turn?.pts[turn.pts.length - 1];
   if (!turn || !end) return "";
   if (turn.junction === -1)
-    return `the transit center, Bay ${g.stops[g.activeStop]?.transitBay ?? "exit"}`;
+    return `${g.stops[g.activeStop]?.transitCenter ?? "the transit center"}, Bay ${g.stops[g.activeStop]?.transitBay ?? "exit"}`;
   // a quarter turn off an avenue leads onto a street, and the other way round
   return (
     (turn.heading % 2 === 0 ? nearestRoad(NAMED_STREETS, end.z) : nearestRoad(NAMED_AVENUES, end.x))
