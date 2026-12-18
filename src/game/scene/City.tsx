@@ -8,6 +8,7 @@ import cityModel from "@/assets/models/city.glb.asset.json";
 import { TILES_X, TILES_Z, TILE_H, TILE_W, TERMINAL_SITES } from "../sim/world";
 import { setUi, useUi } from "../store";
 import { viewRange } from "../view";
+import { isOriginalCityPaint } from "./cityVisibility";
 
 useGLTF.preload(cityModel.url);
 
@@ -62,7 +63,7 @@ function makeTile(source: THREE.Object3D, ix: number, iz: number, aniso: number)
   copy.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    if (mesh.name.includes("Road_Markings")) {
+    if (isOriginalCityPaint(mesh)) {
       mesh.visible = false;
       return;
     }
@@ -118,7 +119,9 @@ export function City() {
       const blocks: Part[] = [];
       t.traverse((o) => {
         const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
+        // Permanently excluded model paint must never enter the distance-culling pool: the
+        // per-frame visibility update would otherwise turn its floating/bridge paint back on.
+        if (!mesh.isMesh || !mesh.visible || isOriginalCityPaint(mesh)) return;
         if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
         const s = mesh.geometry.boundingSphere;
         if (!s) return;

@@ -12,6 +12,7 @@ import { TERMINAL_DOORS, terminalWalls } from "../sim/world";
 
 const WALL_H = TERMINAL_CEILING + 1.6;
 const ROAD_HALF = 3.5;
+const ROAD_Y = 0.085;
 
 /** A flat strip of road along a sim edge, so the paving follows the same path the wires do. */
 function ribbon(pts: Sample[], half: number, y: number): THREE.BufferGeometry {
@@ -99,12 +100,13 @@ function Center({ terminal }: { terminal: Terminal }) {
         pointAt(e, (e.len * i) / n, sample);
         if (sample.z <= s.maxZ + 0.2) pts.push({ ...sample });
       }
-      if (pts.length > 1) parts[5]?.push(ribbon(pts, ROAD_HALF, 0.085));
+      if (pts.length > 1) parts[5]?.push(ribbon(pts, ROAD_HALF, ROAD_Y));
     }
     // painted lines on the inner side of both aisles, and direction arrows
     const aisleTo = L.streetZ - L.radius;
     for (const x of [L.east - ROAD_HALF + 0.3, L.west + ROAD_HALF - 0.3])
-      box(7, x, 0.1, (L.turnZ + aisleTo) / 2, 0.15, 0.012, aisleTo - L.turnZ);
+      parts[7]?.push(new THREE.PlaneGeometry(0.15, aisleTo - L.turnZ)
+        .rotateX(-Math.PI / 2).translate(x + dx, ROAD_Y, (L.turnZ + aisleTo) / 2 + dz));
     const arrow = (x: number, z: number, ax: number, az: number) => {
       const yaw = Math.atan2(-ax, -az);
       const head = new THREE.ShapeGeometry(
@@ -117,7 +119,7 @@ function Center({ terminal }: { terminal: Terminal }) {
       head.rotateX(-Math.PI / 2);
       const shaft = new THREE.PlaneGeometry(0.3, 2).rotateX(-Math.PI / 2).translate(0, 0, 1);
       for (const g of [head, shaft]) {
-        g.rotateY(yaw).translate(x + dx, 0.1, z + dz);
+        g.rotateY(yaw).translate(x + dx, ROAD_Y, z + dz);
         parts[7]?.push(g);
       }
     };
@@ -132,7 +134,8 @@ function Center({ terminal }: { terminal: Terminal }) {
         z = bay.stop.z - dz;
       const cx = x + side * 4.4;
       // stop line ahead of the bus
-      box(7, x, 0.1, z + bay.stop.dirZ * 6.5, ROAD_HALF * 2 - 1.2, 0.012, 0.4);
+      parts[7]?.push(new THREE.PlaneGeometry(ROAD_HALF * 2 - 1.2, 0.4)
+        .rotateX(-Math.PI / 2).translate(x + dx, ROAD_Y, z + bay.stop.dirZ * 6.5 + dz));
       box(1, cx, 0.135, bayMid, 5, 0.27, bayLen);
       box(3, x + side * 2.15, 0.28, bayMid, 0.5, 0.025, bayLen);
       for (const o of [-8, 8]) {

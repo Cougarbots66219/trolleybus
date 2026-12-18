@@ -39,3 +39,4 @@
 
 - [x] Make the other route buses trolleybuses on the actual wires, with moving collector poles
 - [x] Give player and fleet buses traffic-signal priority, keeping yellow, clearance and pedestrian phases safe
+- [x] Fix floating road markings and prevent hidden original city paint from reappearing

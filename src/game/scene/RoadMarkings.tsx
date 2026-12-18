@@ -7,8 +7,8 @@ import { TILE_W, TILE_H } from "../sim/world";
 import { useUi } from "../store";
 import { viewRange } from "../view";
 
-/** Paint lies just above the road surface (y = 0); the polygon offset, not height, keeps it from flickering. */
-const MARK_Y = 0.025;
+/** Measured flat asphalt surface of the city model; depth offset keeps coplanar paint visible. */
+const MARK_Y = 0.015;
 
 /** Lane dividers, double yellow center lines, stop bars and zebra crossings, batched by district. */
 export function RoadMarkings() {

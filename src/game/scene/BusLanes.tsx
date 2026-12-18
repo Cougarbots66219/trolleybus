@@ -8,8 +8,8 @@ import { TILE_H, TILE_W } from "../sim/world";
 import { useUi } from "../store";
 import { viewRange } from "../view";
 
-/** Just above the road surface; the material is also pushed forward in depth so the two never flicker. */
-const PAINT_Y = 0.03;
+/** Same measured asphalt surface as lane markings; depth offset, not an air gap, separates paint. */
+const PAINT_Y = 0.015;
 
 /** Red paint with BUS ONLY lettering; the picture repeats along the lane and reads from the driver's seat. */
 function makePaint(): THREE.CanvasTexture {
@@ -50,7 +50,7 @@ export function BusLanes({ net }: { net: Network }) {
   const { chunks, material, texture } = useMemo(() => {
     const texture = makePaint();
     texture.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
-    const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.92, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.92, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
     const builders = new Map<string, { x: number; z: number; pos: number[]; uv: number[]; idx: number[] }>();
     for (const e of net.edges) {
       const a = e.pts[0];
