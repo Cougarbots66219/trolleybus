@@ -71,6 +71,62 @@ export const RIGHT_LANE_SHIFT = 3;
 const RIGHT_LANE_AHEAD = 45;
 const tmp: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 
+export interface TrafficHazard {
+  x: number;
+  z: number;
+  r?: number;
+}
+const AVOID_MARGIN = 0.6;
+const PATH_SAMPLE = 0.5;
+const REACTION_TIME = 1;
+const COMFORT_BRAKE = 2.5;
+
+/** Look along the actual planned curve, including the next road, rather than a straight sightline.
+ * The clearance is measured for the whole vehicle, not just its centre. */
+export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHazard[]): number {
+  const horizon = Math.max(30, c.v * REACTION_TIME + c.v * c.v / (2 * COMFORT_BRAKE) + 10);
+  const nearby = hazards.filter((p) => Math.hypot(p.x - c.x, p.z - c.z) < horizon + 16);
+  if (!nearby.length) return Infinity;
+  const half = c.kind === "bus" ? 4.5 : c.kind === "bike" ? 0.5 : 1.6;
+  const radius = c.kind === "bike" ? 0.45 : c.kind === "bus" ? 1.3 : 1.05;
+  const probe = { ...c };
+  let routeIndex = c.routeIndex;
+  let next = c.next;
+  for (let distance = 0; distance <= horizon; distance += PATH_SAMPLE) {
+    const e = t.net.edges[probe.edge];
+    if (!e) break;
+    while (probe.s >= (t.net.edges[probe.edge]?.len ?? Infinity)) {
+      const before = t.net.edges[probe.edge];
+      const after = t.net.edges[next];
+      if (!before || !after) return Infinity;
+      probe.s -= before.len;
+      probe.edge = after.id;
+      if (before.kind === "lane" && c.kind === "car") {
+        probe.turnStartLat = probe.lat;
+        const exit = t.net.edges[t.net.nodes[after.to]?.out[0] ?? -1];
+        probe.turnEndLat = after.kind === "right" && exit ? (t.rightClearance[exit.id] ?? 0) : 0;
+      }
+      if (after.kind === "lane" && c.kind === "car") probe.lat = probe.turnEndLat ?? probe.lat;
+      routeIndex++;
+      next = c.routePath.length
+        ? (c.routePath[routeIndex % c.routePath.length] ?? -1)
+        : (t.net.nodes[after.to]?.out[0] ?? -1);
+    }
+    const position = trafficPosition(t, probe);
+    for (const p of nearby) {
+      const dx = p.x - position.x, dz = p.z - position.z;
+      const along = dx * position.tx + dz * position.tz;
+      const side = dx * -position.tz + dz * position.tx;
+      const endGap = Math.max(0, Math.abs(along) - half);
+      const safeRadius = radius + (p.r ?? 1.45) + AVOID_MARGIN;
+      if (endGap * endGap + side * side < safeRadius * safeRadius)
+        return Math.max(0, distance - PATH_SAMPLE);
+    }
+    probe.s += PATH_SAMPLE;
+  }
+  return Infinity;
+}
+
 /** Turn between the chosen approach and departure lanes, not a shifting offset around a tight arc. */
 export function trafficPosition(t: Traffic, c: Car): Sample {
   const e = t.net.edges[c.edge];
@@ -288,7 +344,7 @@ function wayClear(
   t: Traffic,
   junction: number,
   alongAvenue: boolean,
-  busPts: readonly { x: number; z: number }[],
+  busPts: readonly TrafficHazard[],
 ): boolean {
   const { net, cars } = t;
   const j = net.junctions[junction];
@@ -306,7 +362,7 @@ function wayClear(
 export function stepTraffic(
   t: Traffic,
   dt: number,
-  busPts: readonly { x: number; z: number }[],
+  busPts: readonly TrafficHazard[],
   clock = 0,
   priority?: TransitPriority,
 ) {
@@ -336,6 +392,16 @@ export function stepTraffic(
       const lat = dx * -tz + dz * tx;
       if (ahead > 0 && ahead < 24 && Math.abs(lat) < 2.9) gap = Math.min(gap, ahead - 5.5);
     }
+    const hazards: TrafficHazard[] = [...busPts];
+    for (const o of cars) {
+      if (o === c || Math.hypot(o.x - c.x, o.z - c.z) > 65) continue;
+      const half = o.kind === "bus" ? 4.5 : o.kind === "bike" ? 0 : 1.1;
+      const r = o.kind === "bus" ? 1.3 : o.kind === "bike" ? 0.4 : 1.05;
+      for (const along of half === 0 ? [0] : [-half, 0, half])
+        hazards.push({ x: o.x + Math.sin(o.heading) * along, z: o.z + Math.cos(o.heading) * along, r });
+    }
+    const clearance = trafficClearance(t, c, hazards);
+    gap = Math.min(gap, clearance);
     const nextEdge = net.edges[c.next];
     const lock = e.kind === "lane" && nextEdge ? locks[nextEdge.junction] : undefined;
     const mayEnter = c.kind === "bike" || !lock || lock.n === 0 || lock.h === e.heading;
@@ -380,8 +446,11 @@ export function stepTraffic(
     const want = gap <= 0 ? 0 : Math.min(limit, Math.sqrt(2 * 2.5 * gap));
     c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v));
     if (c.v < 0) c.v = 0;
-    c.s += c.v * dt;
-    c.distance += c.v * dt;
+    // A suddenly stopped bus must not be penetrated while the driver's brakes catch up.
+    const advance = Math.min(c.v * dt, clearance);
+    if (advance < c.v * dt) c.v = advance / dt;
+    c.s += advance;
+    c.distance += advance;
     if (c.s >= e.len) {
       if (!nextEdge || !mayEnter || light === RED || held || (c.kind !== "bike" && walk) || bikeHeld) {
         c.s = e.len - 0.01;

@@ -23,6 +23,8 @@ describe("other route trolleybuses", () => {
   it("keeps both full-length poles on the wires through straight roads and corners", () => {
     const g = createGame();
     for (const bus of g.traffic.cars.filter((c) => c.kind === "bus")) {
+      // This checks collector geometry and edge continuity, not yielding to another vehicle.
+      g.traffic.cars = [bus];
       for (const kind of ["lane", "left", "right"] as const) {
         const index = bus.routePath.findIndex((id) => g.traffic.net.edges[id]?.kind === kind);
         if (index < 0) throw new Error("Missing fleet turn");

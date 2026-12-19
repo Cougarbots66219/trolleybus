@@ -50,3 +50,6 @@
 
 - [x] Replace the beginner shortcut with a separate, finite practice lesson
 - [x] Check lesson progress, completion and return to regular routes
+
+- [x] Fix driver avoidance around a stopped or turning player bus
+- [x] Verify rear-end and turning clearance in tests and the running game

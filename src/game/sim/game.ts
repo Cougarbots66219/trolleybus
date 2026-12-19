@@ -45,7 +45,7 @@ import {
   stepTransitPriority,
   type TransitPriority,
 } from "./signals";
-import { type Traffic, createTraffic, recycleTraffic, stepTraffic } from "./traffic";
+import { type Traffic, type TrafficHazard, createTraffic, recycleTraffic, stepTraffic } from "./traffic";
 import { type Terminal, connectTerminal } from "./terminal";
 import { type StreetLife, createStreetLife, stepStreetLife } from "./streetlife";
 
@@ -702,13 +702,14 @@ function stepLights(g: Game) {
 }
 
 const busPts = [
-  { x: 0, z: 0 },
-  { x: 0, z: 0 },
-  { x: 0, z: 0 },
-  { x: 0, z: 0 },
+  { x: 0, z: 0, r: 1.45 },
+  { x: 0, z: 0, r: 1.45 },
+  { x: 0, z: 0, r: 1.45 },
+  { x: 0, z: 0, r: 1.45 },
+  { x: 0, z: 0, r: 1.45 },
 ];
 const carCircles: { x: number; z: number; r: number }[] = [];
-const trafficHazards: { x: number; z: number }[] = [];
+const trafficHazards: TrafficHazard[] = [];
 
 export function stepGame(g: Game, input: BusInput, dt: number) {
   g.clock += dt;
@@ -727,7 +728,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   }
   const fx = Math.sin(b.heading);
   const fz = Math.cos(b.heading);
-  [-1.5, 2, 5.5, 8.6].forEach((o, i) => {
+  [-1.9, 0.9, 3.7, 6.5, 8.4].forEach((o, i) => {
     const p = busPts[i];
     if (p) {
       p.x = b.x + fx * o;
@@ -738,7 +739,8 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   trafficHazards.length = 0;
   trafficHazards.push(
     ...busPts,
-    ...g.streetLife.walkers.filter((p) => p.crossing && p.s > 1 && p.s < p.len - 1),
+    ...g.streetLife.walkers.filter((p) => p.crossing && p.s > 1 && p.s < p.len - 1)
+      .map((p) => ({ x: p.x, z: p.z, r: 0.3 })),
   );
   stepTraffic(g.traffic, dt, trafficHazards, g.clock, g.priority);
   carCircles.length = 0;
