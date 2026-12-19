@@ -1,9 +1,11 @@
 import type { RoadSpec } from "./world";
 
 /** Shared by the overhead signals and their street-name blades; posts stay behind the kerb. */
-export const SIGNAL_POLE_HEIGHT = 7.6;
-export const SIGNAL_HEAD_HEIGHT = 6.3;
-export const SIGNAL_ARM_HEIGHT = 7.5;
+// Keep the bottom of both through and left-turn housings above the wire span cables.
+export const SIGNAL_POLE_HEIGHT = 9.7;
+export const SIGNAL_HEAD_HEIGHT = 8.4;
+export const SIGNAL_ARM_HEIGHT = 9.6;
+export const SIGNAL_HEAD_HALF_HEIGHT = 0.95;
 export const SIGNAL_POST_BACK = 2;
 export const SIGNAL_POST_ALONG = 2.4;
 export const SIGNAL_INNER_OFFSET = 1.8;

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { NAMED_AVENUES, NAMED_STREETS } from "@/game/sim/streets";
-import { SIGNAL_HEAD_HEIGHT, signalPolePosition } from "@/game/sim/signal-fixtures";
+import {
+  SIGNAL_HEAD_HEIGHT,
+  SIGNAL_HEAD_HALF_HEIGHT,
+  SIGNAL_ARM_HEIGHT,
+  SIGNAL_POLE_HEIGHT,
+  signalPolePosition,
+} from "@/game/sim/signal-fixtures";
+import { WIRE_HEIGHT } from "@/game/sim/bus";
 import {
   GREEN,
   RED,
@@ -18,6 +25,13 @@ import {
 } from "@/game/sim/signals";
 
 describe("overhead signal fixtures", () => {
+  it("raises through and left-turn housings above the trolley wires and span cables", () => {
+    const highestSpanCable = WIRE_HEIGHT + 0.32 + 0.85;
+    expect(SIGNAL_HEAD_HEIGHT - SIGNAL_HEAD_HALF_HEIGHT).toBeGreaterThan(highestSpanCable + 0.5);
+    expect(SIGNAL_ARM_HEIGHT - 0.07).toBeGreaterThan(SIGNAL_HEAD_HEIGHT + SIGNAL_HEAD_HALF_HEIGHT);
+    expect(SIGNAL_POLE_HEIGHT).toBeGreaterThan(SIGNAL_ARM_HEIGHT);
+  });
+
   it("keeps all four poles outside the road with through heads over the correct travel half", () => {
     expect(SIGNAL_HEAD_HEIGHT - 0.95).toBeGreaterThan(5);
     for (const a of NAMED_AVENUES)

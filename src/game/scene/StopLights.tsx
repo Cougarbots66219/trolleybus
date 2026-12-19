@@ -14,6 +14,7 @@ import {
   SIGNAL_POLE_HEIGHT as POLE_H,
   SIGNAL_HEAD_HEIGHT as HEAD_Y,
   SIGNAL_ARM_HEIGHT as ARM_Y,
+  SIGNAL_HEAD_HALF_HEIGHT as HEAD_HALF_H,
   signalPolePosition,
 } from "../sim/signal-fixtures";
 import { AVENUES, STREETS, TILE_H, TILE_W } from "../sim/world";
@@ -21,7 +22,6 @@ import { getGame, useUi } from "../store";
 import { viewRange } from "../view";
 
 const HEAD_HALF_W = 0.36;
-const HEAD_HALF_H = 0.95;
 const HEAD_HALF_D = 0.15;
 const LAMP_HALF = 0.26;
 const LAMP_STEP = 0.62;
