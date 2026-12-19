@@ -70,7 +70,7 @@ export function trainingCue(g: Game, units: Units = "metric"): Cue | null {
       ? cue(
           "restring",
           "stop",
-          "Restring the poles",
+          g.practice?.stage === "restring" ? "Lesson 6 of 6 · Restring the poles" : "Restring the poles",
           "Press R to swing the poles back onto the wire.",
           true,
         )
@@ -89,6 +89,17 @@ export function trainingCue(g: Game, units: Units = "metric"): Cue | null {
       "Restringing",
       "Hold still until the poles are back on the wire.",
     );
+  const practice = g.practice;
+  if (practice?.stage === "move")
+    return cue("practice-move", "straight", "Lesson 1 of 6 · Get moving", "Press X for D. Hold W to drive 15 metres under the wires; A/D steer, S brakes. Release Space to release the handbrake.");
+  if (practice?.stage === "brake")
+    return cue("practice-brake", "stop", "Lesson 2 of 6 · Brake to a halt", "Release W and hold S until completely stopped. There is no time limit.");
+  if (practice?.stage === "signal")
+    return cue("practice-signal", "right", "Lesson 3 of 6 · Use your signal", "Press E for the right signal before pulling up to the stop. Q signals left; signals also set wire switches.");
+  if (practice?.stage === "dewire")
+    return cue("practice-dewire", "stop", "Lesson 5 of 6 · Practise dewiring", "Stay stopped under the wires. Press V to pull the poles off deliberately. This carries no dewire fine.");
+  if (practice?.stage === "service" && !g.inZone && !b.doorsOpen)
+    return cue("practice-service", "stop", "Lesson 4 of 6 · Serve the stop", "Drive slowly to the highlighted stop ahead. Stop at the marker, press F, wait for service to finish, then close the doors with F. Press E again to cancel your signal.");
   if (g.service.state === "done" && b.doorsOpen)
     return cue(
       "close",

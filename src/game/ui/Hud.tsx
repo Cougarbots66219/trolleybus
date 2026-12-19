@@ -74,6 +74,7 @@ function read(g: Game) {
     light: g.light && g.light.dist < 200 && g.light.control === "signal" ? g.light.state : -1,
     stopSign: !!g.light && g.light.dist < 200 && g.light.control === "stop",
     cue: trainingCue(g, getUi().units),
+    practice: g.practice?.stage ?? null,
     requested: g.request.rung,
     waiting: st?.waiting ?? 0,
     mayPass: mayPassStop(g),
@@ -406,7 +407,7 @@ export function Hud() {
             />
           </button>
         </div>
-        {ui.training && s.cue && (
+        {(ui.training || s.practice) && s.cue && (
           <div
             role="status"
             aria-label="Training instructor"
@@ -422,7 +423,7 @@ export function Hud() {
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-                <GraduationCap className="h-3.5 w-3.5" /> Instructor
+                <GraduationCap className="h-3.5 w-3.5" /> {s.practice ? "Separate practice lesson" : "Instructor"}
               </div>
               <div className="font-display text-2xl font-semibold uppercase leading-tight tracking-wide text-primary">
                 {s.cue.title}

@@ -47,3 +47,6 @@
 - [x] Move bicycle lanes and cyclists to the far-right road edge, preserving car clearance and pedestrian signals
 - [x] Improve beginner training with startup, stop service and mandatory transit center guidance
 - [x] Verify lane placement and beginner training in tests and the running game
+
+- [x] Replace the beginner shortcut with a separate, finite practice lesson
+- [x] Check lesson progress, completion and return to regular routes

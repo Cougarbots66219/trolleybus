@@ -18,6 +18,7 @@ import {
   type Signal,
 } from "./bus";
 import { type Bulb, cornerBulbs, stopBulb } from "./bulbs";
+import { type Practice, stepPractice } from "./practice";
 import { type Line, type Stop, buildLines } from "./lines";
 import {
   type Kind,
@@ -81,6 +82,7 @@ export interface Toast {
 }
 
 export interface Game {
+  practice: Practice | null;
   net: Network;
   bus: Bus;
   traffic: Traffic;
@@ -226,6 +228,7 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
   for (let i = 0; i < 4; i++) recycleTraffic(traffic, bus.x, bus.z);
   const range = tripRange(line, trip);
   const g: Game = {
+    practice: null,
     net,
     bus,
     traffic,
@@ -445,6 +448,7 @@ function stepRequest(g: Game) {
 }
 
 export function startShift(g: Game) {
+  g.practice = null;
   g.phase = "driving";
   g.passengers = 0;
   g.earnings = 0;
@@ -474,6 +478,14 @@ export function startShift(g: Game) {
 }
 
 function completeStop(g: Game, leftBehind: boolean, passed = false) {
+  if (g.practice) {
+    g.served++;
+    g.practice.stage = "dewire";
+    g.activeStop = -1;
+    g.nav.path = null;
+    g.inZone = false;
+    return;
+  }
   const late = g.legTime - g.legAllowance;
   g.served++;
   let note: string;
@@ -523,6 +535,7 @@ function stepService(g: Game, dt: number) {
   g.curbGap = st.curb - right - HALF_WIDTH;
   const aligned = fx * st.dirX + fz * st.dirZ > 0.92;
   g.inZone = aligned && along > -9 && along < 5 && g.curbGap < 4.6 && g.curbGap > -1.5;
+  if (g.practice && g.practice.stage !== "service") return;
   // nobody waiting and no stop request: driving past the stop is as good as serving it
   if (
     !stopNeeded(g) &&
@@ -538,7 +551,7 @@ function stepService(g: Game, dt: number) {
   }
 
   const started = sv.state !== "idle";
-  if (g.inZone && b.doorsOpen && b.doors > 0.95 && (!st.transitBay || Math.abs(b.v) <= 0.2)) {
+  if (g.inZone && b.doorsOpen && b.doors > 0.95 && (!(st.transitBay || g.practice) || Math.abs(b.v) <= 0.2)) {
     if (sv.state === "idle") {
       const last = g.activeStop === g.tripEnd;
       // people get off only where the bus ends its trip or where somebody rang the bell
@@ -581,7 +594,7 @@ function stepService(g: Game, dt: number) {
   }
   if (started && !b.doorsOpen && b.doors < 0.02) {
     if (sv.state === "done") completeStop(g, false);
-    else if (!g.inZone && !st.transitBay) completeStop(g, sv.toBoard > 0);
+    else if (!g.inZone && !st.transitBay && !g.practice) completeStop(g, sv.toBoard > 0);
   }
 }
 
@@ -777,6 +790,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   }
   stepRequest(g);
   stepService(g, dt);
+  stepPractice(g, input, dt);
   g.navTimer -= dt;
   if (g.navTimer <= 0) {
     g.navTimer = 0.25;

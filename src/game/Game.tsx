@@ -45,7 +45,7 @@ function Stepper() {
     const ui = getUi();
     // the training instructor speaks each new instruction once
     const c = coach.current;
-    if (!ui.training || ui.paused || g.phase !== "driving") {
+    if ((!ui.training && !g.practice) || ui.paused || g.phase !== "driving") {
       if (c.key) speak("", false);
       c.key = "";
     } else if (g.clock < c.at || g.clock - c.at > 0.25) {

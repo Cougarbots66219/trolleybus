@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { setMuted, startAudio } from "../audio";
 import { createGame, destination, rating, startShift, turnBack } from "../sim/game";
+import { startPractice } from "../sim/practice";
 import { type TimeOfDay, type Weather, getGame, setUi, useUi } from "../store";
 
 const BEST_KEY = "trolleybus-best-earnings";
@@ -72,7 +73,7 @@ export function Menu() {
   }, []);
   const g = getGame();
   useEffect(() => {
-    if (phase !== "summary") return;
+    if (phase !== "summary" || g.practice) return;
     setBest((b) => {
       const nb = b === null ? g.earnings : Math.max(b, g.earnings);
       window.localStorage.setItem(BEST_KEY, String(nb));
@@ -86,10 +87,19 @@ export function Menu() {
     startAudio();
     setMuted(!ui.sound);
     // after a trip the bus stays at the terminal and drives the line the other way
-    if (g.phase === "summary") turnBack(g);
+    if (g.practice) Object.assign(g, createGame(g.line));
+    else if (g.phase === "summary") turnBack(g);
     startShift(g);
     setPhase("driving");
     setUi({ paused: false, training });
+  };
+  const practice = () => {
+    startAudio();
+    setMuted(!ui.sound);
+    Object.assign(g, createGame(g.line));
+    startPractice(g);
+    setPhase("driving");
+    setUi({ paused: false, training: true });
   };
 
   const line = g.lines[g.line];
@@ -126,7 +136,13 @@ export function Menu() {
           )}
         </div>
 
-        {phase === "summary" ? (
+        {phase === "summary" && g.practice ? (
+          <div className="py-6">
+            <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">Practice complete</h2>
+            <p className="mt-3 text-foreground">You practised driving, braking, signalling, complete door service and recovering the poles. Your lesson is separate from route earnings.</p>
+            <p className="mt-2 text-muted-foreground">Start a fresh regular shift on your chosen line, or repeat the lesson. Transit center calls are always mandatory: stop, open the doors, finish service and close them.</p>
+          </div>
+        ) : phase === "summary" ? (
           <div className="py-6">
             <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">
               Arrived at {destination(g)}
@@ -183,7 +199,8 @@ export function Menu() {
                 battery. Wait for green at the <span className="text-foreground">stoplights</span>;
                 at a two-way stop the bus route goes straight through. New here? Turn on{" "}
                 <span className="text-foreground">training mode</span> or choose Beginner training
-                below for step-by-step help with starting, braking, signals and stop service.
+                below for a separate, short practice lesson: driving, braking, signals, stop service
+                and dewire recovery, with no time limit. Then start a fresh regular route.
               </p>
               <p>
                 <span className="text-foreground">Chambers Transit Center</span>: enter the
@@ -247,13 +264,26 @@ export function Menu() {
           </div>
           {ui.ready ? (
             <div className="flex flex-wrap gap-2">
-            {phase === "menu" && (
+            {ui.paused && g.practice && phase === "driving" && (
               <button
                 type="button"
-                onClick={() => begin(true)}
+                onClick={() => {
+                  Object.assign(g, createGame(g.line));
+                  setPhase("menu");
+                  setUi({ paused: false, training: false });
+                }}
                 className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
               >
-                Beginner training
+                Leave practice
+              </button>
+            )}
+            {(phase === "menu" || (phase === "summary" && g.practice)) && (
+              <button
+                type="button"
+                onClick={practice}
+                className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
+              >
+                {g.practice ? "Repeat practice lesson" : "Beginner training"}
               </button>
             )}
             <button
@@ -263,7 +293,7 @@ export function Menu() {
             >
               {ui.paused && phase === "driving"
                 ? "Resume"
-                : phase === "summary"
+                : phase === "summary" && !g.practice
                   ? `Drive back to ${line?.def.termini[g.trip === 0 ? 0 : 1] ?? ""}`
                   : "Start shift"}
             </button>
