@@ -57,3 +57,10 @@
 - [x] Keep fleet buses off the player’s line and direction at spawn, recycling and return trips
 - [x] Clear and pave transit center approaches through the concrete median
 - [x] Verify fleet filtering and both transit center entrances
+
+- [x] Give every street crossing working overhead stoplights
+- [x] Mount street-name signs on the same poles; placement and traffic tests pass
+
+- [ ] Identify the reported green-light traffic blockage — waiting for a wider screenshot showing the crossing and route; unblocked queue tests pass
+
+- [x] Fix line 1 guidance into Market Transit Center and verify both trips

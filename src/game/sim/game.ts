@@ -19,7 +19,7 @@ import {
 } from "./bus";
 import { type Bulb, cornerBulbs, stopBulb } from "./bulbs";
 import { type Practice, stepPractice } from "./practice";
-import { type Line, type Stop, buildLines } from "./lines";
+import { type Line, type Stop, buildLines, orderedStopOccurrences } from "./lines";
 import {
   type Kind,
   type Network,
@@ -176,12 +176,11 @@ function getCity(): City {
     const terminal = connectTerminal(net, built.lines, built.allStops);
     const terminals = [terminal, connectTerminal(net, built.lines, built.allStops, true)];
     for (const line of built.lines) {
-      let cursor = 0;
-      for (const stop of line.stops) {
-        const at = line.path.findIndex((id, i) => i >= cursor && id === stop.edge);
+      const occurrences = orderedStopOccurrences(line);
+      for (const [i, stop] of line.stops.entries()) {
+        const at = occurrences[i] ?? -1;
         if (at < 0) throw new Error(`Line ${line.def.id}: stop is out of route order`);
         line.stopIndex.set(stop.id, at);
-        cursor = at;
       }
     }
     built.stopBulbs = built.allStops.flatMap((st) => {

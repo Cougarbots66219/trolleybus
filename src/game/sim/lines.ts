@@ -50,6 +50,16 @@ export interface Line {
   tripEnd: [number, number];
 }
 
+/** Locate repeated bay edges in stop order, rather than treating their last visit as every visit. */
+export function orderedStopOccurrences(line: Line): number[] {
+  let cursor = 0;
+  return line.stops.map((stop) => {
+    const at = line.path.findIndex((id, i) => i >= cursor && id === stop.edge);
+    if (at >= 0) cursor = at;
+    return at;
+  });
+}
+
 const tmp: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
 
 function headingBetween(a: Pt, b: Pt): number {

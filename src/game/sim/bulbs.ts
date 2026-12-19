@@ -5,8 +5,7 @@
 // Pure TypeScript: no React, no three.js.
 import { HALF_WIDTH } from "./bus";
 import type { Edge, Pt } from "./network";
-import { GRID_AVENUES, GRID_STREETS, wireOffset } from "./routes";
-import { crossingControl } from "./signals";
+import { GRID_AVENUES, GRID_STREETS, wireOffset, wiredAt } from "./routes";
 
 /** The gap left between the side of a bus under the wires and the face of a bulge-out. */
 export const BULB_GAP = 0.6;
@@ -36,26 +35,44 @@ export function stopBulb(e: Edge, s: number): Bulb | null {
   const dx = (b.x - a.x) / e.len;
   const dz = (b.z - a.z) / e.len;
   // the driver's right is (-dz, dx)
-  const at = (along: number, right: number): Pt => ({ x: a.x + dx * (s + along) - dz * right, z: a.z + dz * (s + along) + dx * right });
+  const at = (along: number, right: number): Pt => ({
+    x: a.x + dx * (s + along) - dz * right,
+    z: a.z + dz * (s + along) + dx * right,
+  });
   const face = e.curb - depth;
-  return { kind: "stop", pts: [at(-STOP_BULB_BACK, face), at(STOP_BULB_AHEAD, face), at(STOP_BULB_AHEAD + TAPER, e.curb), at(-STOP_BULB_BACK - TAPER, e.curb)] };
+  return {
+    kind: "stop",
+    pts: [
+      at(-STOP_BULB_BACK, face),
+      at(STOP_BULB_AHEAD, face),
+      at(STOP_BULB_AHEAD + TAPER, e.curb),
+      at(-STOP_BULB_BACK - TAPER, e.curb),
+    ],
+  };
 }
 
-/** The four corner bulge-outs of every two-way stop crossing. Stoplight crossings keep their corners: buses turn there. */
+/** Keep the selected side-street extensions; route turns and trunk crossings need clear corners. */
 export function cornerBulbs(): Bulb[] {
   const out: Bulb[] = [];
   const L = CORNER_BULB_LENGTH;
   GRID_AVENUES.forEach((av, i) => {
     GRID_STREETS.forEach((st, j) => {
-      if (crossingControl(i, j) === "signal") return;
+      const wired = wiredAt(i, j);
+      if ((wired.avenue && wired.street) || (av.w >= 24 && st.w >= 24)) return;
       const da = roadBulbDepth(av.w);
       const ds = roadBulbDepth(st.w);
       if (da < 0.5 || ds < 0.5) return;
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
           // u runs from the kerb corner into the block along the street, v along the avenue
-          const at = (u: number, v: number): Pt => ({ x: av.c + sx * (av.w / 2 + u), z: st.c + sz * (st.w / 2 + v) });
-          out.push({ kind: "corner", pts: [at(-da, -ds), at(L - ds, -ds), at(L, 0), at(0, 0), at(0, L), at(-da, L - da)] });
+          const at = (u: number, v: number): Pt => ({
+            x: av.c + sx * (av.w / 2 + u),
+            z: st.c + sz * (st.w / 2 + v),
+          });
+          out.push({
+            kind: "corner",
+            pts: [at(-da, -ds), at(L - ds, -ds), at(L, 0), at(0, 0), at(0, L), at(-da, L - da)],
+          });
         }
       }
     });
@@ -74,7 +91,10 @@ export function distanceToBulb(b: Bulb, x: number, z: number): number {
     if (!p || !q || !o) continue;
     const ex = q.x - p.x;
     const ez = q.z - p.z;
-    const t = Math.min(1, Math.max(0, ((x - p.x) * ex + (z - p.z) * ez) / (ex * ex + ez * ez || 1)));
+    const t = Math.min(
+      1,
+      Math.max(0, ((x - p.x) * ex + (z - p.z) * ez) / (ex * ex + ez * ez || 1)),
+    );
     best = Math.min(best, Math.hypot(p.x + ex * t - x, p.z + ez * t - z));
     // the outline is a fan of triangles round its first corner
     if (i > 0 && i < b.pts.length - 1) {

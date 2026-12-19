@@ -1,7 +1,14 @@
 // Background traffic: cars follow the inner lanes, queue behind each other and the bus,
 // and take turns at junctions. Pure TypeScript.
 import { buildLines, type Line } from "./lines";
-import { ORIGIN_AHEAD, POLE_BASE_AHEAD, POLE_BASE_HEIGHT, POLE_LENGTH, POLE_SPACING, WIRE_HEIGHT } from "./bus";
+import {
+  ORIGIN_AHEAD,
+  POLE_BASE_AHEAD,
+  POLE_BASE_HEIGHT,
+  POLE_LENGTH,
+  POLE_SPACING,
+  WIRE_HEIGHT,
+} from "./bus";
 import { BUS_LANE_HALF_WIDTH, isBusLane } from "./buslanes";
 import { type Network, type Sample, buildNetwork, pointAt } from "./network";
 import { GRID_AVENUES, GRID_STREETS } from "./routes";
@@ -17,6 +24,7 @@ import {
   movementState,
   pedestrianState,
   pedestrianMayStart,
+  lightAhead,
   signalOffset as effectiveOffset,
   type TransitPriority,
 } from "./signals";
@@ -86,7 +94,7 @@ const COMFORT_BRAKE = 2.5;
 /** Look along the actual planned curve, including the next road, rather than a straight sightline.
  * The clearance is measured for the whole vehicle, not just its centre. */
 export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHazard[]): number {
-  const horizon = Math.max(30, c.v * REACTION_TIME + c.v * c.v / (2 * COMFORT_BRAKE) + 10);
+  const horizon = Math.max(30, c.v * REACTION_TIME + (c.v * c.v) / (2 * COMFORT_BRAKE) + 10);
   const nearby = hazards.filter((p) => Math.hypot(p.x - c.x, p.z - c.z) < horizon + 16);
   if (!nearby.length) return Infinity;
   const half = c.kind === "bus" ? 4.5 : c.kind === "bike" ? 0.5 : 1.6;
@@ -116,7 +124,8 @@ export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHa
     }
     const position = trafficPosition(t, probe);
     for (const p of nearby) {
-      const dx = p.x - position.x, dz = p.z - position.z;
+      const dx = p.x - position.x,
+        dz = p.z - position.z;
       const along = dx * position.tx + dz * position.tz;
       const side = dx * -position.tz + dz * position.tx;
       const endGap = Math.max(0, Math.abs(along) - half);
@@ -141,22 +150,39 @@ export function trafficPosition(t: Traffic, c: Car): Sample {
   if (!before || !after) return p;
   const a = pointAt(before, before.len, { x: 0, z: 0, tx: 0, tz: 1 });
   const b = pointAt(after, 0, { x: 0, z: 0, tx: 0, tz: 1 });
-  const start = c.turnStartLat ?? c.lat, end = c.turnEndLat ?? 0;
-  a.x -= a.tz * start; a.z += a.tx * start;
-  b.x -= b.tz * end; b.z += b.tx * end;
+  const start = c.turnStartLat ?? c.lat,
+    end = c.turnEndLat ?? 0;
+  a.x -= a.tz * start;
+  a.z += a.tx * start;
+  b.x -= b.tz * end;
+  b.z += b.tx * end;
   const da = Math.abs((b.x - a.x) * a.tx + (b.z - a.z) * a.tz) * 0.552;
   const db = Math.abs((b.x - a.x) * b.tx + (b.z - a.z) * b.tz) * 0.552;
-  const ax = a.x + a.tx * da, az = a.z + a.tz * da;
-  const bx = b.x - b.tx * db, bz = b.z - b.tz * db;
-  const u = Math.max(0, Math.min(1, c.s / e.len)), v = 1 - u;
+  const ax = a.x + a.tx * da,
+    az = a.z + a.tz * da;
+  const bx = b.x - b.tx * db,
+    bz = b.z - b.tz * db;
+  const u = Math.max(0, Math.min(1, c.s / e.len)),
+    v = 1 - u;
   const tx = 3 * v * v * (ax - a.x) + 6 * v * u * (bx - ax) + 3 * u * u * (b.x - bx);
   const tz = 3 * v * v * (az - a.z) + 6 * v * u * (bz - az) + 3 * u * u * (b.z - bz);
   const len = Math.hypot(tx, tz) || 1;
-  return { x: v ** 3 * a.x + 3 * v * v * u * ax + 3 * v * u * u * bx + u ** 3 * b.x,
-    z: v ** 3 * a.z + 3 * v * v * u * az + 3 * v * u * u * bz + u ** 3 * b.z, tx: tx / len, tz: tz / len };
+  return {
+    x: v ** 3 * a.x + 3 * v * v * u * ax + 3 * v * u * u * bx + u ** 3 * b.x,
+    z: v ** 3 * a.z + 3 * v * v * u * az + 3 * v * u * u * bz + u ** 3 * b.z,
+    tx: tx / len,
+    tz: tz / len,
+  };
 }
 
-export function createTraffic(net: Network, count: number, bikes = 0, buses = 0, wired?: Network, routeLines?: Line[]): Traffic {
+export function createTraffic(
+  net: Network,
+  count: number,
+  bikes = 0,
+  buses = 0,
+  wired?: Network,
+  routeLines?: Line[],
+): Traffic {
   const roadNet = net;
   const lines = buses > 0 ? (routeLines ?? buildLines(wired ?? net).lines) : [];
   const wireEdgeOffset = wired && buses > 0 ? net.edges.length : undefined;
@@ -165,15 +191,33 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0,
     const junctions = [...net.junctions];
     const junctionMap = wired.junctions.map((j) => {
       let i = junctions.findIndex((p) => p.x === j.x && p.z === j.z);
-      if (i < 0) { i = junctions.length; junctions.push(j); }
+      if (i < 0) {
+        i = junctions.length;
+        junctions.push(j);
+      }
       return i;
     });
     net = {
       junctions,
-      nodes: [...net.nodes, ...wired.nodes.map((n) => ({ ...n, id: n.id + nodeOffset,
-        out: n.out.map((id) => id + wireEdgeOffset), inn: n.inn.map((id) => id + wireEdgeOffset) }))],
-      edges: [...net.edges, ...wired.edges.map((e) => ({ ...e, id: e.id + wireEdgeOffset,
-        from: e.from + nodeOffset, to: e.to + nodeOffset, junction: junctionMap[e.junction] ?? -1 }))],
+      nodes: [
+        ...net.nodes,
+        ...wired.nodes.map((n) => ({
+          ...n,
+          id: n.id + nodeOffset,
+          out: n.out.map((id) => id + wireEdgeOffset),
+          inn: n.inn.map((id) => id + wireEdgeOffset),
+        })),
+      ],
+      edges: [
+        ...net.edges,
+        ...wired.edges.map((e) => ({
+          ...e,
+          id: e.id + wireEdgeOffset,
+          from: e.from + nodeOffset,
+          to: e.to + nodeOffset,
+          junction: junctionMap[e.junction] ?? -1,
+        })),
+      ],
     };
   }
   const bikeEdgeOffset = net.edges.length;
@@ -181,25 +225,57 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0,
   const bikeNodeOffset = net.nodes.length;
   net = {
     junctions: net.junctions,
-    nodes: [...net.nodes, ...bikeNet.nodes.map((n) => ({ ...n, id: n.id + bikeNodeOffset,
-      out: n.out.map((id) => id + bikeEdgeOffset), inn: n.inn.map((id) => id + bikeEdgeOffset) }))],
-    edges: [...net.edges, ...bikeNet.edges.map((e) => ({ ...e, id: e.id + bikeEdgeOffset,
-      from: e.from + bikeNodeOffset, to: e.to + bikeNodeOffset,
-      junction: e.junction < 0 ? -1 : net.junctions.findIndex((j) => j.x === bikeNet.junctions[e.junction]?.x && j.z === bikeNet.junctions[e.junction]?.z) }))],
+    nodes: [
+      ...net.nodes,
+      ...bikeNet.nodes.map((n) => ({
+        ...n,
+        id: n.id + bikeNodeOffset,
+        out: n.out.map((id) => id + bikeEdgeOffset),
+        inn: n.inn.map((id) => id + bikeEdgeOffset),
+      })),
+    ],
+    edges: [
+      ...net.edges,
+      ...bikeNet.edges.map((e) => ({
+        ...e,
+        id: e.id + bikeEdgeOffset,
+        from: e.from + bikeNodeOffset,
+        to: e.to + bikeNodeOffset,
+        junction:
+          e.junction < 0
+            ? -1
+            : net.junctions.findIndex(
+                (j) =>
+                  j.x === bikeNet.junctions[e.junction]?.x &&
+                  j.z === bikeNet.junctions[e.junction]?.z,
+              ),
+      })),
+    ],
   };
   const painted = wired?.edges.filter(isBusLane) ?? [];
   const rightClearance = net.edges.map((e) => {
-    const a = e.pts[0], b = e.pts[e.pts.length - 1];
+    const a = e.pts[0],
+      b = e.pts[e.pts.length - 1];
     if (e.kind !== "lane" || !a || !b) return RIGHT_LANE_SHIFT;
     const alongX = e.heading % 2 === 1;
     // The outer cycle lane is reserved too: a car body must not swing into it on approach/exit.
-    let limit = Math.min(RIGHT_LANE_SHIFT, Math.max(0, e.curb - BIKE_KERB_GAP - 2 * BIKE_LANE_HALF_WIDTH - 1.2));
+    let limit = Math.min(
+      RIGHT_LANE_SHIFT,
+      Math.max(0, e.curb - BIKE_KERB_GAP - 2 * BIKE_LANE_HALF_WIDTH - 1.2),
+    );
     for (const p of painted) {
-      const pa = p.pts[0], pb = p.pts[p.pts.length - 1];
+      const pa = p.pts[0],
+        pb = p.pts[p.pts.length - 1];
       if (p.heading !== e.heading || !pa || !pb) continue;
-      const start = alongX ? a.x : a.z, end = alongX ? b.x : b.z;
-      const pstart = alongX ? pa.x : pa.z, pend = alongX ? pb.x : pb.z;
-      if (Math.max(start, end) <= Math.min(pstart, pend) || Math.min(start, end) >= Math.max(pstart, pend)) continue;
+      const start = alongX ? a.x : a.z,
+        end = alongX ? b.x : b.z;
+      const pstart = alongX ? pa.x : pa.z,
+        pend = alongX ? pb.x : pb.z;
+      if (
+        Math.max(start, end) <= Math.min(pstart, pend) ||
+        Math.min(start, end) >= Math.max(pstart, pend)
+      )
+        continue;
       const gap = Math.abs(alongX ? pa.z - a.z : pa.x - a.x);
       if (gap < 8) limit = Math.min(limit, Math.max(0, gap - BUS_LANE_HALF_WIDTH - 1.2));
     }
@@ -244,12 +320,19 @@ export function createTraffic(net: Network, count: number, bikes = 0, buses = 0,
     c.z = tmp.z;
     c.heading = Math.atan2(tmp.tx, tmp.tz);
   }
-  const cycleLanes = net.edges.filter((e) => e.id >= bikeEdgeOffset && e.kind === "lane" && e.len > 30);
+  const cycleLanes = net.edges.filter(
+    (e) => e.id >= bikeEdgeOffset && e.kind === "lane" && e.len > 30,
+  );
   for (const [i, c] of cars.filter((c) => c.kind === "bike").entries()) {
     const e = cycleLanes[(i * 7 + 3) % cycleLanes.length];
     if (!e) continue;
-    c.edge = e.id; c.s = Math.min(e.len - 10, 6 + i * 7); c.next = -1;
-    pointAt(e, c.s, tmp); c.x = tmp.x; c.z = tmp.z; c.heading = Math.atan2(tmp.tx, tmp.tz);
+    c.edge = e.id;
+    c.s = Math.min(e.len - 10, 6 + i * 7);
+    c.next = -1;
+    pointAt(e, c.s, tmp);
+    c.x = tmp.x;
+    c.z = tmp.z;
+    c.heading = Math.atan2(tmp.tx, tmp.tz);
   }
   return {
     net,
@@ -275,7 +358,8 @@ export function excludePlayerTrip(t: Traffic, lines: Line[], lineId: string, tri
     if (!line) continue;
     const end = line.stopIndex.get(line.stops[line.tripEnd[0]]?.id ?? -1) ?? 0;
     c.allowedRouteIndices = c.routePath.flatMap((_, i) =>
-      c.route !== lineId || (i <= end ? 0 : 1) !== trip ? [i] : []);
+      c.route !== lineId || (i <= end ? 0 : 1) !== trip ? [i] : [],
+    );
     keepFleetOnAllowedTrip(t, c);
   }
 }
@@ -286,10 +370,18 @@ function keepFleetOnAllowedTrip(t: Traffic, c: Car) {
   const index = allowed.find((i) => t.net.edges[c.routePath[i] ?? -1]?.kind === "lane");
   const edge = t.net.edges[c.routePath[index ?? -1] ?? -1];
   if (index === undefined || !edge) return;
-  c.routeIndex = index; c.edge = edge.id; c.s = 1; c.next = -1; c.v = 0; c.lat = 0;
-  c.signal = 0; c.waited = false;
+  c.routeIndex = index;
+  c.edge = edge.id;
+  c.s = 1;
+  c.next = -1;
+  c.v = 0;
+  c.lat = 0;
+  c.signal = 0;
+  c.waited = false;
   pointAt(edge, c.s, tmp);
-  c.x = tmp.x; c.z = tmp.z; c.heading = Math.atan2(tmp.tx, tmp.tz);
+  c.x = tmp.x;
+  c.z = tmp.z;
+  c.heading = Math.atan2(tmp.tx, tmp.tz);
 }
 
 /**
@@ -310,8 +402,17 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
   });
   if (near.length === 0) return;
   for (const c of far) {
-    const choices = c.routePath.length ? near.filter((e) => c.routePath.some((id, i) => id === e.id && (!c.allowedRouteIndices || c.allowedRouteIndices.includes(i))))
-      : near.filter((e) => c.kind === "bike" ? e.id >= t.bikeEdgeOffset : e.id < (t.wireEdgeOffset ?? t.bikeEdgeOffset));
+    const choices = c.routePath.length
+      ? near.filter((e) =>
+          c.routePath.some(
+            (id, i) => id === e.id && (!c.allowedRouteIndices || c.allowedRouteIndices.includes(i)),
+          ),
+        )
+      : near.filter((e) =>
+          c.kind === "bike"
+            ? e.id >= t.bikeEdgeOffset
+            : e.id < (t.wireEdgeOffset ?? t.bikeEdgeOffset),
+        );
     const e = choices[Math.floor(Math.random() * choices.length)];
     if (!e) continue;
     const s = 8 + Math.random() * (e.len - 20);
@@ -319,14 +420,18 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
     if (Math.hypot(tmp.x - bx, tmp.z - bz) < SPAWN_MIN - 30) continue;
     if (cars.some((o) => o !== c && o.edge === e.id && Math.abs(o.s - s) < 14)) continue;
     c.edge = e.id;
-    if (c.routePath.length) c.routeIndex = c.routePath.findIndex((id, i) => id === e.id && (!c.allowedRouteIndices || c.allowedRouteIndices.includes(i)));
+    if (c.routePath.length)
+      c.routeIndex = c.routePath.findIndex(
+        (id, i) => id === e.id && (!c.allowedRouteIndices || c.allowedRouteIndices.includes(i)),
+      );
     c.s = s;
     c.v = (c.kind === "bike" ? 4.5 : CRUISE) * 0.6;
     c.next = -1;
     c.waited = false;
     c.signal = 0;
     c.lat = 0;
-    delete c.turnStartLat; delete c.turnEndLat;
+    delete c.turnStartLat;
+    delete c.turnEndLat;
     c.x = tmp.x;
     c.z = tmp.z;
     c.heading = Math.atan2(tmp.tx, tmp.tz);
@@ -335,27 +440,41 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
 
 /** Roof pivots and contact shoes on the actual wire behind a fleet bus, including across corners. */
 export function fleetPoleContacts(t: Traffic, c: Car) {
-  const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+  const fx = Math.sin(c.heading),
+    fz = Math.cos(c.heading);
   const ahead = POLE_BASE_AHEAD - ORIGIN_AHEAD;
   const base = { x: c.x + fx * ahead, z: c.z + fz * ahead };
   const sample = (back: number) => {
-    let i = c.routeIndex, s = c.s - back;
+    let i = c.routeIndex,
+      s = c.s - back;
     for (let guard = 0; s < 0 && guard < c.routePath.length; guard++) {
       i = (i - 1 + c.routePath.length) % c.routePath.length;
       s += t.net.edges[c.routePath[i] ?? -1]?.len ?? 0;
     }
     const e = t.net.edges[c.routePath[i] ?? c.edge];
-    return e ? pointAt(e, Math.max(0, s), { x: 0, z: 0, tx: 0, tz: 1 }) : { ...base, tx: fx, tz: fz };
+    return e
+      ? pointAt(e, Math.max(0, s), { x: 0, z: 0, tx: 0, tz: 1 })
+      : { ...base, tx: fx, tz: fz };
   };
   return [1, -1].map((side) => {
-    const pivot = { x: base.x + fz * side * POLE_SPACING, y: POLE_BASE_HEIGHT, z: base.z - fx * side * POLE_SPACING };
+    const pivot = {
+      x: base.x + fz * side * POLE_SPACING,
+      y: POLE_BASE_HEIGHT,
+      z: base.z - fx * side * POLE_SPACING,
+    };
     const tipAt = (back: number) => {
       const p = sample(back);
-      return { x: p.x + p.tz * side * POLE_SPACING, y: WIRE_HEIGHT, z: p.z - p.tx * side * POLE_SPACING };
+      return {
+        x: p.x + p.tz * side * POLE_SPACING,
+        y: WIRE_HEIGHT,
+        z: p.z - p.tx * side * POLE_SPACING,
+      };
     };
-    let lo = 0, hi = POLE_LENGTH * 2;
+    let lo = 0,
+      hi = POLE_LENGTH * 2;
     for (let i = 0; i < 18; i++) {
-      const mid = (lo + hi) / 2, p = tipAt(mid);
+      const mid = (lo + hi) / 2,
+        p = tipAt(mid);
       if (Math.hypot(p.x - pivot.x, p.y - pivot.y, p.z - pivot.z) < POLE_LENGTH) lo = mid;
       else hi = mid;
     }
@@ -426,11 +545,46 @@ export function stepTraffic(
       const half = o.kind === "bus" ? 4.5 : o.kind === "bike" ? 0 : 1.1;
       const r = o.kind === "bus" ? 1.3 : o.kind === "bike" ? 0.4 : 1.05;
       for (const along of half === 0 ? [0] : [-half, 0, half])
-        hazards.push({ x: o.x + Math.sin(o.heading) * along, z: o.z + Math.cos(o.heading) * along, r });
+        hazards.push({
+          x: o.x + Math.sin(o.heading) * along,
+          z: o.z + Math.cos(o.heading) * along,
+          r,
+        });
     }
     const clearance = trafficClearance(t, c, hazards);
     gap = Math.min(gap, clearance);
     const nextEdge = net.edges[c.next];
+    let signalClearance = Infinity;
+    // The traffic graph spans only wide-road junctions. Narrow streets between those junctions
+    // now have signals too: stop the vehicle's front at their near kerb without changing its route.
+    if (e.kind === "lane") {
+      pointAt(e, c.s, tmp);
+      const front = c.kind === "bus" ? 4.5 : c.kind === "bike" ? 0.5 : 1.6;
+      const ahead = lightAhead(
+        tmp.x + tmp.tx * front,
+        tmp.z + tmp.tz * front,
+        tmp.tx,
+        tmp.tz,
+        clock,
+        false,
+        priority,
+      );
+      const end = net.junctions[nextEdge?.junction ?? -1];
+      const crossing = ahead?.crossing;
+      const intermediate =
+        crossing && (!end || Math.hypot(crossing.x - end.x, crossing.z - end.z) > 0.1);
+      if (ahead && crossing && intermediate && ahead.dist < e.len - c.s - front - 0.1) {
+        const offset = signalOffset(crossing.x, crossing.z, priority);
+        const held =
+          c.kind === "bike"
+            ? !pedestrianMayStart(clock, offset, 10)
+            : ahead.state === RED || (ahead.state === YELLOW && ahead.dist > 2 + (c.v * c.v) / 8);
+        if (held) {
+          signalClearance = Math.max(0, ahead.dist - 0.6);
+          gap = Math.min(gap, signalClearance);
+        }
+      }
+    }
     const lock = e.kind === "lane" && nextEdge ? locks[nextEdge.junction] : undefined;
     const mayEnter = c.kind === "bike" || !lock || lock.n === 0 || lock.h === e.heading;
     if (!mayEnter) gap = Math.min(gap, e.len - c.s - 0.6);
@@ -454,12 +608,22 @@ export function stepTraffic(
     const walk =
       e.kind === "lane" &&
       nextEdge &&
-      pedestrianState(clock, priority && net.junctions[nextEdge.junction]
-        ? effectiveOffset(net.junctions[nextEdge.junction]!.x, net.junctions[nextEdge.junction]!.z, priority)
-        : (t.offsets[nextEdge.junction] ?? 0)) === GREEN;
+      pedestrianState(
+        clock,
+        priority && net.junctions[nextEdge.junction]
+          ? effectiveOffset(
+              net.junctions[nextEdge.junction]!.x,
+              net.junctions[nextEdge.junction]!.z,
+              priority,
+            )
+          : (t.offsets[nextEdge.junction] ?? 0),
+      ) === GREEN;
     const j = net.junctions[nextEdge?.junction ?? -1];
     const offset = j ? effectiveOffset(j.x, j.z, priority) : 0;
-    const bikeHeld = c.kind === "bike" && e.kind === "lane" && nextEdge &&
+    const bikeHeld =
+      c.kind === "bike" &&
+      e.kind === "lane" &&
+      nextEdge &&
       !pedestrianMayStart(clock, offset, nextEdge.len / 3 + 2);
     if ((c.kind !== "bike" && walk) || bikeHeld) gap = Math.min(gap, toLine - 0.6);
     // at a stop sign: halt at the line, then go once nothing is coming on the through road
@@ -475,12 +639,19 @@ export function stepTraffic(
     c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v));
     if (c.v < 0) c.v = 0;
     // A suddenly stopped bus must not be penetrated while the driver's brakes catch up.
-    const advance = Math.min(c.v * dt, clearance);
+    const advance = Math.min(c.v * dt, clearance, signalClearance);
     if (advance < c.v * dt) c.v = advance / dt;
     c.s += advance;
     c.distance += advance;
     if (c.s >= e.len) {
-      if (!nextEdge || !mayEnter || light === RED || held || (c.kind !== "bike" && walk) || bikeHeld) {
+      if (
+        !nextEdge ||
+        !mayEnter ||
+        light === RED ||
+        held ||
+        (c.kind !== "bike" && walk) ||
+        bikeHeld
+      ) {
         c.s = e.len - 0.01;
         c.v = 0;
       } else {
@@ -522,7 +693,8 @@ export function stepTraffic(
       // a right turn is made from the kerb-side lane, where the corner has no bulge-out in the way
       const kerbLane = turn === "right" && c.kind === "car" && cur.len - c.s < RIGHT_LANE_AHEAD;
       const drift = 0.25 * c.v * dt;
-      const clearance = c.kind === "bus" ? RIGHT_LANE_SHIFT : (t.rightClearance[cur.id] ?? RIGHT_LANE_SHIFT);
+      const clearance =
+        c.kind === "bus" ? RIGHT_LANE_SHIFT : (t.rightClearance[cur.id] ?? RIGHT_LANE_SHIFT);
       if (cur.kind === "lane") {
         const target = kerbLane ? clearance : cur.len - c.s < SIGNAL_AHEAD ? 0 : c.lat;
         c.lat += Math.max(-drift, Math.min(drift, target - c.lat));
@@ -538,7 +710,9 @@ export function stepTraffic(
       c.x = position.x;
       c.z = position.z;
       const heading = Math.atan2(position.tx, position.tz);
-      c.heading += Math.atan2(Math.sin(heading - c.heading), Math.cos(heading - c.heading)) * (1 - Math.exp(-8 * dt));
+      c.heading +=
+        Math.atan2(Math.sin(heading - c.heading), Math.cos(heading - c.heading)) *
+        (1 - Math.exp(-8 * dt));
     }
   }
 }

@@ -1,5 +1,5 @@
 // Off-street terminal graph and bay assignments. All rendering reads these same edges.
-import type { Line, Stop } from "./lines";
+import { type Line, type Stop, orderedStopOccurrences } from "./lines";
 import {
   type Edge,
   type Kind,
@@ -192,19 +192,10 @@ export function connectTerminal(
   const leave = arc(south, exit, L.west - R, L.streetZ - R, "right", 0);
   const path = [enter, approach, bayA.id, ...turn, bayB.id, leaveLane, leave];
   const bays: TerminalBay[] = [];
-  /** Where each stop sits in a line's path, found in stop order. */
-  const occurrences = (line: Line): number[] => {
-    let cursor = 0;
-    return line.stops.map((s) => {
-      const at = line.path.findIndex((id, k) => k >= cursor && id === s.edge);
-      if (at >= 0) cursor = at;
-      return at;
-    });
-  };
   /** The ordinary stop of a line that stands nearest along its route to the lane past the doors. */
   const nearestStop = (line: Line, lane: number): Stop | undefined => {
     const at = line.path.indexOf(lane);
-    const where = occurrences(line);
+    const where = orderedStopOccurrences(line);
     let best: Stop | undefined;
     let gap = Infinity;
     line.stops.forEach((s, k) => {
@@ -258,7 +249,7 @@ export function connectTerminal(
     });
     bays.push({ label: stop.transitBay ?? "", line: route, stop, path });
   }
-  // Line 22 also calls outbound, when it passes on the far side of the street: it turns left across
+  // Lines 1 and 22 also call outbound, when they pass on the far side of the street: turn left across
   // the street into the same loop and left again out of it, straight back onto its own lane.
   if (second) {
     const line = lines.find((l) => l.def.id === "22");
@@ -286,8 +277,9 @@ export function connectTerminal(
     const r = laneZ - (L.streetZ - R);
     const turnIn = node(L.east - r, laneZ),
       turnOut = node(L.west + r, laneZ);
-    const old = nearestStop(line, opposite.id);
-    if (!old) throw new Error("Line 22 has no outbound stop near Market Transit Center");
+    const outbound = lines.filter((l) => routes.includes(l.def.id) && l.path.includes(opposite.id));
+    const replaced = new Map(outbound.map((l) => [l, nearestStop(l, opposite.id)]));
+    if ([...replaced.values()].some((s) => !s)) throw new Error("Missing outbound transit center stop");
     const full = opposite.len;
     far.inn = far.inn.filter((id) => id !== opposite.id);
     opposite.to = turnIn.id;
@@ -313,14 +305,14 @@ export function connectTerminal(
     for (const l of lines) {
       if (!l.path.includes(opposite.id)) continue;
       l.path = l.path.flatMap((id) =>
-        id === opposite.id ? [opposite.id, ...(l === line ? outPath : [across.id]), rest.id] : [id],
+        id === opposite.id ? [opposite.id, ...(outbound.includes(l) ? outPath : [across.id]), rest.id] : [id],
       );
       l.index = new Map(l.path.map((id, k) => [id, k]));
     }
     // stops further along the divided lane now stand on its second part
     const sample = { x: 0, z: 0, tx: 0, tz: 0 };
     for (const s of new Set([...allStops, ...lines.flatMap((l) => l.stops)])) {
-      if (s === old || s.edge !== opposite.id || s.s <= opposite.len - 20) continue;
+      if ([...replaced.values()].includes(s) || s.edge !== opposite.id || s.s <= opposite.len - 20) continue;
       s.edge = rest.id;
       s.s = Math.min(rest.len - 8, Math.max(19, s.s - cut));
       pointAt(rest, s.s, sample);
@@ -328,10 +320,14 @@ export function connectTerminal(
       s.z = sample.z;
       s.key = `${rest.id}:${Math.round(s.s)}`;
     }
-    const stop: Stop = { ...bay.stop, id: old.id, trip: 0, terminal: false };
-    line.stops[line.stops.indexOf(old)] = stop;
-    const oldAt = allStops.indexOf(old);
-    if (oldAt >= 0) allStops.splice(oldAt, 1);
+    for (const [l, old] of replaced) {
+      const assigned = bays.find((b) => b.line === l.def.id);
+      if (!old || !assigned) throw new Error("Missing outbound bay assignment");
+      const stop: Stop = { ...assigned.stop, id: old.id, trip: 0, terminal: false };
+      l.stops[l.stops.indexOf(old)] = stop;
+      const oldAt = allStops.indexOf(old);
+      if (oldAt >= 0) allStops.splice(oldAt, 1);
+    }
   }
   // the street stop gives way to the bays, each listed once
   const listed = allStops.findIndex((s) => s.key === streetKey || s === streetStop);

@@ -113,7 +113,9 @@ describe("transit center halls", () => {
         for (const p of e.pts.filter((p) => p.z >= t.site.maxZ)) {
           for (const side of [-3.4, 0, 3.4]) {
             const x = p.x + side;
-            expect(areas.some((a) => x >= a.minX && x <= a.maxX && p.z >= a.minZ && p.z <= a.maxZ)).toBe(true);
+            expect(
+              areas.some((a) => x >= a.minX && x <= a.maxX && p.z >= a.minZ && p.z <= a.maxZ),
+            ).toBe(true);
           }
         }
       }
@@ -156,11 +158,16 @@ describe("transit center halls", () => {
         // straight road between the last left curve (if any) and the turn onto the street
         const before = out.slice(0, -1).reverse();
         const k = before.findIndex((e) => e?.kind !== "lane");
-        const run = before.slice(0, k < 0 ? before.length : k).reduce((n, e) => n + (e?.len ?? 0), 0);
+        const run = before
+          .slice(0, k < 0 ? before.length : k)
+          .reduce((n, e) => n + (e?.len ?? 0), 0);
         const stopRun = k < 0 ? (g.net.edges[bay.stop.edge]?.len ?? 0) - bay.stop.s : 0;
         expect(run + stopRun).toBeGreaterThanOrEqual(17);
         // and the street lane it joins runs on before the next crossing
-        const street = g.net.edges[g.net.nodes[exit?.to ?? -1]?.out.find((id) => g.net.edges[id]?.kind === "lane") ?? -1];
+        const street =
+          g.net.edges[
+            g.net.nodes[exit?.to ?? -1]?.out.find((id) => g.net.edges[id]?.kind === "lane") ?? -1
+          ];
         expect(street?.len).toBeGreaterThanOrEqual(10);
       }
   });
@@ -220,7 +227,8 @@ describe("transit center calls", () => {
     const g = createGame();
     for (const line of g.lines) {
       const from: number[] = [0];
-      for (const id of line.path) from.push((from[from.length - 1] ?? 0) + (g.net.edges[id]?.len ?? 0));
+      for (const id of line.path)
+        from.push((from[from.length - 1] ?? 0) + (g.net.edges[id]?.len ?? 0));
       let last: number | undefined;
       for (const st of line.stops) {
         const at = (from[line.stopIndex.get(st.id) ?? -1] ?? NaN) + st.s;
@@ -255,14 +263,16 @@ describe("transit center calls", () => {
     // left in across the street, two lefts round the back of the hall, left out onto the same lane
     expect(kinds).toEqual(["left", "left", "left", "left"]);
   });
-  it("has line 22 serve Market outbound and return, with connected guidance and boarding", () => {
-    for (const trip of [0, 1] as const) {
-      const g = createGame(2, trip);
+  it("has lines 1 and 22 serve Market outbound and return, with connected guidance and boarding", () => {
+    for (const index of [0, 2]) for (const trip of [0, 1] as const) {
+      const g = createGame(index, trip);
       g.traffic.cars = [];
       g.streetLife.walkers = [];
       startShift(g);
-      const st = g.stops.find((s) => s.trip === trip && s.transitCenter === "Market Transit Center");
-      if (!st) throw new Error("Missing line 22 bay call");
+      const st = g.stops.find(
+        (s) => s.trip === trip && s.transitCenter === "Market Transit Center",
+      );
+      if (!st) throw new Error("Missing outbound or return bay call");
       g.activeStop = g.stops.indexOf(st);
       expect(g.activeStop).toBeLessThanOrEqual(g.tripEnd);
       st.waiting = 0;
@@ -393,7 +403,8 @@ describe("street improvements", () => {
       bike = t.cars[0];
     const lane = t.net.edges.find(
       (e) =>
-        e.id >= t.bikeEdgeOffset && e.kind === "lane" &&
+        e.id >= t.bikeEdgeOffset &&
+        e.kind === "lane" &&
         e.len > 80 &&
         t.controls[t.net.edges[t.net.nodes[e.to]?.out[0] ?? -1]?.junction ?? -1] === "signal",
     );
@@ -432,20 +443,16 @@ describe("street improvements", () => {
     stepStreetLife({ walkers: [crossing] }, 1, red);
     expect(crossing.s).toBeGreaterThan(before);
   });
-  it("holds a car for the walk phase even where its road normally has priority", () => {
+  it("holds a car for the walk phase at a signal-controlled crossing", () => {
     const g = createGame(),
       t = createTraffic(g.traffic.net, 1),
       car = t.cars[0];
     const lane = t.net.edges.find((e) => {
       const next = t.net.edges[t.net.nodes[e.to]?.out[0] ?? -1];
       const control = t.controls[next?.junction ?? -1];
-      return (
-        e.kind === "lane" &&
-        e.len > 80 &&
-        control === (e.heading % 2 === 0 ? "streetStops" : "avenueStops")
-      );
+      return e.kind === "lane" && e.len > 80 && control === "signal";
     });
-    if (!car || !lane) throw new Error("Missing priority approach");
+    if (!car || !lane) throw new Error("Missing signal approach");
     const next = t.net.nodes[lane.to]?.out[0];
     if (next === undefined) throw new Error("Missing crossing edge");
     const off = t.offsets[t.net.edges[next]?.junction ?? -1] ?? 0;

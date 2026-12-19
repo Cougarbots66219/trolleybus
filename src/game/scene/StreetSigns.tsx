@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import { NAMED_AVENUES, NAMED_STREETS } from "../sim/streets";
+import { signalPolePosition } from "../sim/signal-fixtures";
 import { TILE_H, TILE_W } from "../sim/world";
 import { useUi } from "../store";
 import { viewRange } from "../view";
@@ -13,12 +14,8 @@ const CELL_W = 384;
 const CELL_H = 80;
 const BLADE_HALF = 1.25;
 const BLADE_H = 0.52;
-const POST_H = 5.2;
-const POST_HALF = 0.04;
 const AVENUE_BLADE_Y = 4.9;
 const STREET_BLADE_Y = 4.3;
-/** How far behind the kerb the sign post stands. */
-const POST_BACK = 2;
 
 interface Atlas {
   texture: THREE.CanvasTexture;
@@ -118,30 +115,11 @@ class SignBuilder {
     z: number,
     avenue: [number, number, number, number],
     street: [number, number, number, number],
-    post: [number, number],
   ) {
-    const grey: [number, number, number, number] = [post[0], post[1], post[0], post[1]];
-    for (const [nx, nz] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as const) {
-      this.panel(
-        x + nx * POST_HALF,
-        POST_H / 2,
-        z + nz * POST_HALF,
-        nx,
-        nz,
-        POST_HALF,
-        POST_H,
-        grey,
-      );
-    }
     // each blade runs along the road it names and reads from both sides
     for (const side of [1, -1]) {
-      this.panel(x + side * 0.012, AVENUE_BLADE_Y, z, side, 0, BLADE_HALF, BLADE_H, avenue);
-      this.panel(x, STREET_BLADE_Y, z + side * 0.012, 0, side, BLADE_HALF, BLADE_H, street);
+      this.panel(x + side * 0.09, AVENUE_BLADE_Y, z, side, 0, BLADE_HALF, BLADE_H, avenue);
+      this.panel(x, STREET_BLADE_Y, z + side * 0.09, 0, side, BLADE_HALF, BLADE_H, street);
     }
   }
 
@@ -155,7 +133,7 @@ class SignBuilder {
   }
 }
 
-/** Street name signs on two opposite corners of every crossing, drawn one district at a time. */
+/** Street-name blades mounted on all four traffic-light poles, with no separate posts. */
 export function StreetSigns() {
   const gl = useThree((s) => s.gl);
   const { weather, quality } = useUi();
@@ -183,19 +161,15 @@ export function StreetSigns() {
         const au = atlas.cell.get(a.name);
         const su = atlas.cell.get(s.name);
         if (!au || !su) continue;
-        for (const side of [1, -1]) {
-          chunk.b.sign(
-            a.c + side * (a.w / 2 + POST_BACK),
-            s.c + side * (s.w / 2 + POST_BACK),
-            au,
-            su,
-            atlas.post,
-          );
+        for (let heading = 0; heading < 4; heading++) {
+          const pole = signalPolePosition(a, s, heading);
+          chunk.b.sign(pole.x, pole.z, au, su);
         }
       }
     }
     const chunks = [...builders.values()].map((c) => {
       const mesh = new THREE.Mesh(c.b.geometry(), material);
+      mesh.name = "Pole-mounted street names";
       mesh.receiveShadow = true;
       return { x: c.x, z: c.z, mesh };
     });

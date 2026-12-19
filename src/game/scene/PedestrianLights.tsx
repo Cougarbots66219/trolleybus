@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { SIGNAL_CYCLE, VEHICLE_HALF, WALK_TIME, signalOffset } from "../sim/signals";
+import { SIGNAL_CYCLE, SIGNAL_WINDOWS, signalOffset } from "../sim/signals";
 import { AVENUES, STREETS, TILE_H, TILE_W } from "../sim/world";
 import { getGame, useUi } from "../store";
 import { viewRange } from "../view";
@@ -37,7 +37,7 @@ export function PedestrianLights() {
       ]),
       vertexShader: `attribute float aOffset; varying vec2 vUv; varying float vWalk; uniform float uTime;
       #include <fog_pars_vertex>
-      void main(){vUv=uv; float t=mod(uTime+aOffset,${SIGNAL_CYCLE.toFixed(2)}); vWalk=(t>=${(VEHICLE_HALF * 2).toFixed(2)} && t<${(VEHICLE_HALF * 2 + WALK_TIME).toFixed(2)})?1.0:0.0; vec4 mvPosition=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mvPosition;
+      void main(){vUv=uv; float t=mod(uTime+aOffset,${SIGNAL_CYCLE.toFixed(2)}); vWalk=(t>=${SIGNAL_WINDOWS.walk[0].toFixed(2)} && t<${SIGNAL_WINDOWS.walk[1].toFixed(2)})?1.0:0.0; vec4 mvPosition=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mvPosition;
       #include <fog_vertex>
       }`,
       fragmentShader: `varying vec2 vUv;varying float vWalk;uniform sampler2D uMap;

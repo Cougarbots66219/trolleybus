@@ -197,7 +197,7 @@ export function Menu() {
               <p>
                 If they do, stop under the wires and restring. Off the wires the bus crawls on its
                 battery. Wait for green at the <span className="text-foreground">stoplights</span>;
-                at a two-way stop the bus route goes straight through. New here? Turn on{" "}
+                every street crossing now has overhead lights. New here? Turn on{" "}
                 <span className="text-foreground">training mode</span> or choose Beginner training
                 below for a separate, short practice lesson: driving, braking, signals, stop service
                 and dewire recovery, with no time limit. Then start a fresh regular route.

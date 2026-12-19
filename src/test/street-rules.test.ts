@@ -14,10 +14,19 @@ import {
   stopDemand,
 } from "@/game/sim/game";
 import { type Network, type Sample, pointAt } from "@/game/sim/network";
-import { GRID_AVENUES, GRID_STREETS, wiredAt } from "@/game/sim/routes";
-import { controlAt, crossingControl, lightAhead, mustStop } from "@/game/sim/signals";
+import { GRID_AVENUES, GRID_STREETS } from "@/game/sim/routes";
+import {
+  controlAt,
+  crossingControl,
+  lightAhead,
+  crossingAt,
+  SIGNAL_WINDOWS,
+  SIGNAL_CYCLE,
+  signalOffset,
+} from "@/game/sim/signals";
 import { RIGHT_LANE_SHIFT, createTraffic, stepTraffic } from "@/game/sim/traffic";
 import { trainingCue } from "@/game/sim/training";
+import { AVENUES, STREETS } from "@/game/sim/world";
 
 const DT = 1 / 60;
 const idle: BusInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
@@ -30,97 +39,81 @@ function shift(line = 0): Game {
   return g;
 }
 
-describe("stoplights and two-way stops", () => {
-  it("keeps stoplights where bus routes meet or turn and gives the side road stop signs elsewhere", () => {
-    let signals = 0;
-    let stops = 0;
-    GRID_AVENUES.forEach((_a, i) =>
-      GRID_STREETS.forEach((_s, j) => {
-        const wired = wiredAt(i, j);
-        const control = crossingControl(i, j);
-        if (wired.avenue && wired.street) expect(control).toBe("signal");
-        if (control === "signal") signals++;
-        else {
-          stops++;
-          // the road the bus route runs along never has the stop signs
-          if (wired.avenue) expect(control).toBe("streetStops");
-          if (wired.street) expect(control).toBe("avenueStops");
-        }
-      }),
-    );
-    expect(signals).toBeGreaterThan(0);
-    expect(stops).toBeGreaterThan(signals);
+describe("overhead stoplights on all streets", () => {
+  it("releases a queue of drivers when their intermediate crossing turns green", () => {
+    const traffic = createTraffic(buildTrafficNetwork(), 3);
+    const lane = traffic.net.edges.find((e) => {
+      if (e.kind !== "lane" || e.heading !== 0 || e.len < 80) return false;
+      pointAt(e, 5, tmp);
+      const next = lightAhead(tmp.x, tmp.z, tmp.tx, tmp.tz, 0)?.crossing;
+      return next && STREETS.some((s) => s.c === next.z && s.w < 16);
+    })!;
+    pointAt(lane, 5, tmp);
+    const crossing = lightAhead(tmp.x, tmp.z, tmp.tx, tmp.tz, 0)!.crossing!;
+    const red = SIGNAL_CYCLE - signalOffset(crossing.x, crossing.z) + SIGNAL_WINDOWS.walk[0] + 1;
+    traffic.cars.forEach((c, i) => {
+      const s = 30 - i * 9;
+      pointAt(lane, s, tmp);
+      Object.assign(c, { edge: lane.id, s, v: 0, next: -1, lat: 0,
+        x: tmp.x, z: tmp.z, heading: 0 });
+    });
+    for (let i = 0; i < 900; i++) stepTraffic(traffic, DT, [], red);
+    expect(traffic.cars.every((c) => c.v < 0.1)).toBe(true);
+    const before = traffic.cars.map((c) => c.distance);
+    const green = SIGNAL_CYCLE - signalOffset(crossing.x, crossing.z) + SIGNAL_WINDOWS.green[0] + 1;
+    for (let i = 0; i < 480; i++) stepTraffic(traffic, DT, [], green);
+    traffic.cars.forEach((c, i) => expect(c.distance - (before[i] ?? 0)).toBeGreaterThan(5));
   });
-
-  it("never puts a stop sign in front of a bus on its route", () => {
-    const g = createGame(0);
-    for (const line of g.lines) {
-      for (const id of line.path) {
-        const e = g.net.edges[id];
-        if (!e || e.kind !== "lane") continue;
-        pointAt(e, e.len / 2, tmp);
-        expect(lightAhead(tmp.x, tmp.z, tmp.tx, tmp.tz, 0)?.control).not.toBe("stop");
+  it("controls every narrow and wide crossing with a signal", () => {
+    for (const a of AVENUES)
+      for (const st of STREETS) {
+        expect(controlAt(a.c, st.c)).toBe("signal");
+        expect(crossingAt(a.c, st.c)).toEqual({ x: a.c, z: st.c });
       }
+    GRID_AVENUES.forEach((_a, i) =>
+      GRID_STREETS.forEach((_st, j) => expect(crossingControl(i, j)).toBe("signal")),
+    );
+  });
+
+  it("finds the next narrow side street from all four approach directions", () => {
+    const a = AVENUES.find((r) => r.w < 16)!;
+    const st = STREETS.find((r) => r.w < 16)!;
+    for (const [dx, dz] of [
+      [0, 1],
+      [1, 0],
+      [0, -1],
+      [-1, 0],
+    ] as const) {
+      const half = (dx === 0 ? st.w : a.w) / 2;
+      const ahead = lightAhead(a.c - dx * (half + 10), st.c - dz * (half + 10), dx, dz, 0);
+      expect(ahead?.control).toBe("signal");
+      expect(ahead?.crossing).toEqual({ x: a.c, z: st.c });
+      expect(ahead?.dist).toBeCloseTo(10);
     }
   });
 
-  function stopSignLane(net: Network) {
-    for (const e of net.edges) {
-      const j = net.junctions[net.edges[net.nodes[e.to]?.out[0] ?? -1]?.junction ?? -1];
-      if (
-        e.kind === "lane" &&
-        e.len > 60 &&
-        j &&
-        mustStop(controlAt(j.x, j.z), e.heading % 2 === 0)
-      )
-        return { lane: e, junction: j };
-    }
-    throw new Error("no lane leads to a stop sign");
-  }
-
-  it("makes cars halt at a stop sign, wait for the bus on the through road, then go", () => {
-    const tnet = buildTrafficNetwork();
-    const traffic = createTraffic(tnet, 1);
-    const car = traffic.cars[0];
-    const { lane, junction } = stopSignLane(tnet);
-    if (!car) throw new Error("no car");
-    car.edge = lane.id;
-    car.s = lane.len - 30;
-    car.v = 8;
-    car.next = -1;
-    // a bus is passing through the crossing: the car stays at the line
-    for (let t = 0; t < 12; t += DT) stepTraffic(traffic, DT, [junction], t);
+  it("makes drivers stop at intermediate narrow-street red lights and go on green", () => {
+    const traffic = createTraffic(buildTrafficNetwork(), 1);
+    const car = traffic.cars[0]!;
+    const lane = traffic.net.edges.find((e) => {
+      if (e.kind !== "lane" || e.heading !== 0 || e.len < 80) return false;
+      pointAt(e, 5, tmp);
+      const ahead = lightAhead(tmp.x, tmp.z, tmp.tx, tmp.tz, 0);
+      return ahead?.crossing && STREETS.some((st) => st.c === ahead.crossing?.z && st.w < 16);
+    })!;
+    pointAt(lane, 5, tmp);
+    const ahead = lightAhead(tmp.x, tmp.z, tmp.tx, tmp.tz, 0)!;
+    const cross = ahead.crossing!;
+    Object.assign(car, { edge: lane.id, s: 5, v: 8, next: -1, x: tmp.x, z: tmp.z, heading: 0 });
+    const red = SIGNAL_CYCLE - signalOffset(cross.x, cross.z) + SIGNAL_WINDOWS.walk[0] + 1;
+    for (let i = 0; i < 600; i++) stepTraffic(traffic, DT, [], red);
     expect(car.edge).toBe(lane.id);
     expect(car.v).toBeLessThan(0.1);
-    expect(car.waited).toBe(true);
-    for (let t = 0; t < 8; t += DT) stepTraffic(traffic, DT, [], 12 + t);
-    expect(car.edge).not.toBe(lane.id);
-  });
-
-  it("only warns a driver who runs a stop sign, and not one who stops first", () => {
-    const { lane } = stopSignLane(buildTrafficNetwork());
-    const approach = (halt: boolean) => {
-      const g = shift();
-      lowerPoles(g.bus);
-      for (let t = 0; t < 4; t += DT) stepGame(g, { ...idle, handbrake: true }, DT);
-      g.earnings = 50;
-      pointAt(lane, lane.len - 45, tmp);
-      Object.assign(g.bus, { x: tmp.x, z: tmp.z, heading: Math.atan2(tmp.tx, tmp.tz), v: 0 });
-      for (let t = 0; t < 3; t += DT) stepGame(g, { ...idle, throttle: 1 }, DT);
-      expect(g.light?.control).toBe("stop");
-      if (halt) {
-        for (let t = 0; t < 20 && (g.light?.dist ?? 99) > 8; t += DT)
-          stepGame(g, { ...idle, throttle: g.bus.v < 3 ? 1 : 0 }, DT);
-        for (let t = 0; t < 6; t += DT) stepGame(g, { ...idle, brake: 1 }, DT);
-        expect(g.stoppedAtSign).toBe(true);
-      }
-      for (let t = 0; t < 25 && !g.inCrossing; t += DT) stepGame(g, { ...idle, throttle: 1 }, DT);
-      expect(g.inCrossing).toBe(true);
-      expect(g.earnings).toBe(50);
-      return g.stopSignsRun;
-    };
-    expect(approach(false)).toBe(1);
-    expect(approach(true)).toBe(0);
+    expect(car.z + 1.6).toBeLessThan(cross.z - 5.75);
+    const stopped = car.s;
+    const green = SIGNAL_CYCLE - signalOffset(cross.x, cross.z) + SIGNAL_WINDOWS.green[0] + 1;
+    for (let i = 0; i < 180; i++) stepTraffic(traffic, DT, [], green);
+    expect(car.s).toBeGreaterThan(stopped + 2);
   });
 });
 
@@ -197,7 +190,7 @@ describe("training mode", () => {
     const g = shift();
     const line = g.lines[g.line];
     if (!line) throw new Error("no line");
-    const k = line.path.findIndex((id) => ["left", "right"].includes(g.net.edges[id]?.kind ?? ""));
+    const k = line.path.findIndex((id) => ["left", "right"].includes(g.net.edges[id]?.kind ?? "") && (g.net.edges[id]?.junction ?? -1) >= 0);
     const turn = g.net.edges[line.path[k] ?? -1];
     const lane = g.net.edges[line.path[k - 1] ?? -1];
     const next = line.stops.findIndex((s) => (line.index.get(s.edge) ?? 0) > k);
