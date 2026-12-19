@@ -15,7 +15,7 @@ import {
   overlapsTerminal,
 } from "@/game/sim/world";
 import { HALF_WIDTH } from "@/game/sim/bus";
-import { TERMINAL_CEILING } from "@/game/sim/terminal";
+import { TERMINAL_CEILING, terminalAccessAreas } from "@/game/sim/terminal";
 import { WIRE_HEIGHT } from "@/game/sim/bus";
 import { isBusLane } from "@/game/sim/buslanes";
 
@@ -102,6 +102,23 @@ describe("off-street terminal", () => {
 });
 
 describe("transit center halls", () => {
+  it("clears the full width of every entry and exit across the sidewalk and street median", () => {
+    const g = createGame();
+    for (const t of g.terminals) {
+      const areas = terminalAccessAreas(t, g.net);
+      expect(areas.length).toBeGreaterThanOrEqual(2);
+      for (const id of t.edges) {
+        const e = g.net.edges[id]!;
+        if (e.kind !== "left" && e.kind !== "right") continue;
+        for (const p of e.pts.filter((p) => p.z >= t.site.maxZ)) {
+          for (const side of [-3.4, 0, 3.4]) {
+            const x = p.x + side;
+            expect(areas.some((a) => x >= a.minX && x <= a.maxX && p.z >= a.minZ && p.z <= a.maxZ)).toBe(true);
+          }
+        }
+      }
+    }
+  });
   it("are walled buildings whose wired roads stay clear of the walls and pass through the doors", () => {
     const g = createGame();
     expect(TERMINAL_CEILING).toBeGreaterThan(WIRE_HEIGHT + 0.5);

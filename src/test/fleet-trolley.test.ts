@@ -1,10 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { createGame } from "@/game/sim/game";
+import { createGame, startShift, turnBack } from "@/game/sim/game";
 import { fleetPoleContacts, recycleTraffic, stepTraffic } from "@/game/sim/traffic";
 import { POLE_LENGTH, WIRE_HEIGHT } from "@/game/sim/bus";
 import { pointAt } from "@/game/sim/network";
 
 describe("other route trolleybuses", () => {
+  it("keeps the player's direction clear at spawn, recycling, fleet turnarounds and Drive back", () => {
+    for (const lineIndex of [0, 1, 2, 3]) for (const trip of [0, 1] as const) {
+      const g = createGame(lineIndex, trip);
+      const check = () => {
+        const same = g.traffic.cars.filter((c) => c.kind === "bus" && c.route === g.lines[g.line]?.def.id);
+        expect(same.length).toBeGreaterThan(0);
+        for (const c of same) {
+          const line = g.lines[g.line]!;
+          const end = line.stopIndex.get(line.stops[line.tripEnd[0]]!.id)!;
+          expect(c.routeIndex <= end ? 0 : 1).not.toBe(g.trip);
+          expect(c.allowedRouteIndices).toContain(c.routeIndex);
+        }
+      };
+      check();
+      recycleTraffic(g.traffic, g.bus.x, g.bus.z);
+      check();
+      for (const c of g.traffic.cars.filter((c) => c.kind === "bus")) {
+        const forbidden = c.routePath.findIndex((_, i) => !c.allowedRouteIndices?.includes(i));
+        if (forbidden >= 0) { c.routeIndex = forbidden; c.edge = c.routePath[forbidden]!; }
+      }
+      stepTraffic(g.traffic, 1 / 60, [], 0);
+      check();
+      turnBack(g); startShift(g);
+      check();
+    }
+  });
   it("runs all four fleet lines on their real wire paths and keeps ordinary traffic off them", () => {
     const g = createGame();
     const offset = g.traffic.wireEdgeOffset;
@@ -25,6 +51,7 @@ describe("other route trolleybuses", () => {
     for (const bus of g.traffic.cars.filter((c) => c.kind === "bus")) {
       // This checks collector geometry and edge continuity, not yielding to another vehicle.
       g.traffic.cars = [bus];
+      delete bus.allowedRouteIndices;
       for (const kind of ["lane", "left", "right"] as const) {
         const index = bus.routePath.findIndex((id) => g.traffic.net.edges[id]?.kind === kind);
         if (index < 0) throw new Error("Missing fleet turn");

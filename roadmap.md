@@ -53,3 +53,7 @@
 
 - [x] Fix driver avoidance around a stopped or turning player bus
 - [x] Verify rear-end and turning clearance in tests and the running game
+
+- [x] Keep fleet buses off the player’s line and direction at spawn, recycling and return trips
+- [x] Clear and pave transit center approaches through the concrete median
+- [x] Verify fleet filtering and both transit center entrances

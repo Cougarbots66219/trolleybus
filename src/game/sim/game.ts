@@ -45,7 +45,7 @@ import {
   stepTransitPriority,
   type TransitPriority,
 } from "./signals";
-import { type Traffic, type TrafficHazard, createTraffic, recycleTraffic, stepTraffic } from "./traffic";
+import { type Traffic, type TrafficHazard, createTraffic, excludePlayerTrip, recycleTraffic, stepTraffic } from "./traffic";
 import { type Terminal, connectTerminal } from "./terminal";
 import { type StreetLife, createStreetLife, stepStreetLife } from "./streetlife";
 
@@ -225,6 +225,7 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
     Math.max(2, Math.min((lane?.len ?? 30) - 20, (from?.s ?? 0) + 2)),
   );
   const traffic = createTraffic(trafficNet, 102, 16, 6, net, lines);
+  excludePlayerTrip(traffic, lines, line.def.id, trip);
   for (let i = 0; i < 4; i++) recycleTraffic(traffic, bus.x, bus.z);
   const range = tripRange(line, trip);
   const g: Game = {
@@ -285,6 +286,7 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
 /** The bus stays where it is and turns round for the trip the other way. */
 export function turnBack(g: Game) {
   g.trip = g.trip === 0 ? 1 : 0;
+  excludePlayerTrip(g.traffic, g.lines, g.lines[g.line]?.def.id ?? "", g.trip);
 }
 
 export function say(g: Game, text: string, tone: Toast["tone"] = "info", seconds = 4.5) {
@@ -464,6 +466,7 @@ export function startShift(g: Game) {
   g.activeStop = -1;
   const line = g.lines[g.line];
   if (!line) return;
+  excludePlayerTrip(g.traffic, g.lines, line.def.id, g.trip);
   g.stops = line.stops;
   const range = tripRange(line, g.trip);
   g.tripEnd = range.end;

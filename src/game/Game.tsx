@@ -148,9 +148,10 @@ export default function Game() {
         dpr={lite ? 0.5 : quality === "high" ? [1, 1.5] : 1}
         camera={{ fov: 58, near: 0.3, far: 2500, position: [-190, 8, -10] }}
         gl={{ antialias: true, powerPreference: "high-performance" }}
-        onCreated={({ gl }) => {
+        onCreated={({ gl, scene, camera }) => {
           gl.localClippingEnabled = true;
           gl.toneMapping = THREE.ACESFilmicToneMapping;
+          if (import.meta.env.DEV) Object.assign(window, { __three: { gl, scene, camera } });
         }}
       >
         <Stepper />

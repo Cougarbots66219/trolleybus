@@ -44,6 +44,8 @@ export interface Car {
   distance: number;
   turnStartLat?: number;
   turnEndLat?: number;
+  /** Spawn occurrences permitted while the player drives this line. */
+  allowedRouteIndices?: number[];
 }
 
 export interface Traffic {
@@ -265,6 +267,31 @@ const FAR = 430;
 const SPAWN_MIN = 170;
 const SPAWN_MAX = 360;
 
+/** Keep the player's line/direction free, including when fleet buses finish the opposite trip. */
+export function excludePlayerTrip(t: Traffic, lines: Line[], lineId: string, trip: 0 | 1) {
+  for (const c of t.cars) {
+    if (c.kind !== "bus") continue;
+    const line = lines.find((l) => l.def.id === c.route);
+    if (!line) continue;
+    const end = line.stopIndex.get(line.stops[line.tripEnd[0]]?.id ?? -1) ?? 0;
+    c.allowedRouteIndices = c.routePath.flatMap((_, i) =>
+      c.route !== lineId || (i <= end ? 0 : 1) !== trip ? [i] : []);
+    keepFleetOnAllowedTrip(t, c);
+  }
+}
+
+function keepFleetOnAllowedTrip(t: Traffic, c: Car) {
+  const allowed = c.allowedRouteIndices;
+  if (!allowed || allowed.includes(c.routeIndex)) return;
+  const index = allowed.find((i) => t.net.edges[c.routePath[i] ?? -1]?.kind === "lane");
+  const edge = t.net.edges[c.routePath[index ?? -1] ?? -1];
+  if (index === undefined || !edge) return;
+  c.routeIndex = index; c.edge = edge.id; c.s = 1; c.next = -1; c.v = 0; c.lat = 0;
+  c.signal = 0; c.waited = false;
+  pointAt(edge, c.s, tmp);
+  c.x = tmp.x; c.z = tmp.z; c.heading = Math.atan2(tmp.tx, tmp.tz);
+}
+
 /**
  * The city is far bigger than the traffic: cars that have fallen far behind the bus are moved to a
  * lane a few blocks from it, out of close view, so there is always traffic around.
@@ -283,7 +310,7 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
   });
   if (near.length === 0) return;
   for (const c of far) {
-    const choices = c.routePath.length ? near.filter((e) => c.routePath.includes(e.id))
+    const choices = c.routePath.length ? near.filter((e) => c.routePath.some((id, i) => id === e.id && (!c.allowedRouteIndices || c.allowedRouteIndices.includes(i))))
       : near.filter((e) => c.kind === "bike" ? e.id >= t.bikeEdgeOffset : e.id < (t.wireEdgeOffset ?? t.bikeEdgeOffset));
     const e = choices[Math.floor(Math.random() * choices.length)];
     if (!e) continue;
@@ -292,7 +319,7 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
     if (Math.hypot(tmp.x - bx, tmp.z - bz) < SPAWN_MIN - 30) continue;
     if (cars.some((o) => o !== c && o.edge === e.id && Math.abs(o.s - s) < 14)) continue;
     c.edge = e.id;
-    if (c.routePath.length) c.routeIndex = c.routePath.indexOf(e.id);
+    if (c.routePath.length) c.routeIndex = c.routePath.findIndex((id, i) => id === e.id && (!c.allowedRouteIndices || c.allowedRouteIndices.includes(i)));
     c.s = s;
     c.v = (c.kind === "bike" ? 4.5 : CRUISE) * 0.6;
     c.next = -1;
@@ -368,6 +395,7 @@ export function stepTraffic(
 ) {
   const { net, cars, locks } = t;
   for (const c of cars) {
+    keepFleetOnAllowedTrip(t, c);
     const e = net.edges[c.edge];
     if (!e) continue;
     if (c.next < 0) {
@@ -478,6 +506,7 @@ export function stepTraffic(
         c.next = -1;
       }
     }
+    keepFleetOnAllowedTrip(t, c);
     const cur = net.edges[c.edge];
     if (cur) {
       if (c.next < 0) {

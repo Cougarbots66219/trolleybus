@@ -9,7 +9,7 @@ import {
   pointAt,
 } from "./network";
 import { WIRE_HEIGHT } from "./bus";
-import { TERMINAL_SITE, SECOND_TERMINAL_SITE } from "./world";
+import { TERMINAL_SITE, SECOND_TERMINAL_SITE, type Box } from "./world";
 
 /** Underside of the hall roof; the wires hang from it on short drop rods. */
 export const TERMINAL_CEILING = WIRE_HEIGHT + 0.9;
@@ -44,6 +44,18 @@ export interface Terminal {
   site: typeof TERMINAL_SITE;
   bays: TerminalBay[];
   edges: number[];
+}
+
+/** Redevelop only each driveway's street approach, including the median crossed by line 22. */
+export function terminalAccessAreas(t: Terminal, net: Network): Box[] {
+  return t.edges.flatMap((id) => {
+    const e = net.edges[id];
+    if (!e || (e.kind !== "left" && e.kind !== "right") || !e.pts.some((p) => p.z > t.site.maxZ)) return [];
+    const pts = e.pts.filter((p) => p.z > t.site.maxZ - 4);
+    return [{ minX: Math.min(...pts.map((p) => p.x)) - 3.5,
+      maxX: Math.max(...pts.map((p) => p.x)) + 3.5,
+      minZ: t.site.maxZ - 4, maxZ: Math.max(...pts.map((p) => p.z)) + 3.5 }];
+  });
 }
 
 /** Redevelop the block with two wired boarding loops and a separate entry and exit. */

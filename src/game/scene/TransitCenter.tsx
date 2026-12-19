@@ -98,7 +98,7 @@ function Center({ terminal }: { terminal: Terminal }) {
       const pts: Sample[] = [];
       for (let i = 0; i <= n; i++) {
         pointAt(e, (e.len * i) / n, sample);
-        if (sample.z <= s.maxZ + 0.2) pts.push({ ...sample });
+        pts.push({ ...sample });
       }
       if (pts.length > 1) parts[5]?.push(ribbon(pts, ROAD_HALF, ROAD_Y));
     }
