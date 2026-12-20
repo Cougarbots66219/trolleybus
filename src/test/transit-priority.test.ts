@@ -43,7 +43,23 @@ describe("transit signal priority", () => {
     stepTransitPriority(p, clock + 3 + CLEAR_TIME);
     expect(movementState(clock + 3 + CLEAR_TIME, x, z, false, false, p)).toBe(GREEN);
     expect(movementState(clock + 3 + CLEAR_TIME, x, z, true, false, p)).toBe(RED);
-    expect(signalState(clock + 4.5, base, false)).toBe(RED);
+    expect(signalState(clock + 3 + CLEAR_TIME, base, false)).toBe(RED);
+  });
+  it("keeps a full 15-second red clearance before a priority green in either direction", () => {
+    for (const axis of [true, false]) for (const left of [true, false]) {
+      const p = createTransitPriority();
+      const opposingHalf = axis ? VEHICLE_HALF : 0;
+      const clock = SIGNAL_CYCLE + opposingHalf + LEFT_TIME + CLEAR_TIME + 7 - base;
+      requestTransitPriority(p, clock, x, z, axis, left);
+      // Priority first completes three seconds of yellow, then fifteen seconds of all-red.
+      for (let elapsed = 3; elapsed < 18; elapsed += 0.25) {
+        stepTransitPriority(p, clock + elapsed);
+        for (const direction of [true, false]) for (const turn of [true, false])
+          expect(movementState(clock + elapsed, x, z, direction, turn, p)).toBe(RED);
+      }
+      stepTransitPriority(p, clock + 18);
+      expect(movementState(clock + 18, x, z, axis, left, p)).toBe(GREEN);
+    }
   });
   it("never cuts short an active WALK phase to serve a bus", () => {
     const p = createTransitPriority();

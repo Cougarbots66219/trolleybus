@@ -5,8 +5,8 @@ import { AVENUES, STREETS, type RoadSpec } from "./world";
 
 export const GREEN_TIME = 14;
 export const YELLOW_TIME = 3;
-/** Both ways show red for a moment so the crossing can clear. */
-export const CLEAR_TIME = 1.5;
+/** Hold all vehicle movements red for 15 seconds before the next green. */
+export const CLEAR_TIME = 15;
 export const LEFT_TIME = 6;
 export const WALK_TIME = 26;
 export const VEHICLE_HALF = LEFT_TIME + CLEAR_TIME + GREEN_TIME + YELLOW_TIME + CLEAR_TIME;
