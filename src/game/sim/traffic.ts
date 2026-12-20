@@ -100,6 +100,9 @@ export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHa
   const half = c.kind === "bus" ? 4.5 : c.kind === "bike" ? 0.5 : 1.6;
   const radius = c.kind === "bike" ? 0.45 : c.kind === "bus" ? 1.3 : 1.05;
   const probe = { ...c };
+  // A vehicle already inside the comfort buffer may move away from a vehicle behind it,
+  // but never deepen the overlap or ignore an actual body collision.
+  const separating = new Map<TrafficHazard, number>();
   let routeIndex = c.routeIndex;
   let next = c.next;
   for (let distance = 0; distance <= horizon; distance += PATH_SAMPLE) {
@@ -129,9 +132,23 @@ export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHa
       const along = dx * position.tx + dz * position.tz;
       const side = dx * -position.tz + dz * position.tx;
       const endGap = Math.max(0, Math.abs(along) - half);
-      const safeRadius = radius + (p.r ?? 1.45) + AVOID_MARGIN;
-      if (endGap * endGap + side * side < safeRadius * safeRadius)
-        return Math.max(0, distance - PATH_SAMPLE);
+      const bodyRadius = radius + (p.r ?? 1.45);
+      const safeRadius = bodyRadius + AVOID_MARGIN;
+      const separation = Math.hypot(endGap, side);
+      if (separation >= safeRadius) {
+        separating.delete(p);
+        continue;
+      }
+      const previous = separating.get(p);
+      if (distance === 0 && along < -half && separation >= bodyRadius) {
+        separating.set(p, separation);
+        continue;
+      }
+      if (previous !== undefined && separation > previous + 0.000001 && separation >= bodyRadius) {
+        separating.set(p, separation);
+        continue;
+      }
+      return Math.max(0, distance - PATH_SAMPLE);
     }
     probe.s += PATH_SAMPLE;
   }

@@ -64,3 +64,5 @@
 - [ ] Identify the reported green-light traffic blockage — waiting for a wider screenshot showing the crossing and route; unblocked queue tests pass
 
 - [x] Fix line 1 guidance into Market Transit Center and verify both trips
+- [x] Clear the reproduced transit-center deadlock and verify it in the running game
+- [x] Prevent towing into another vehicle and verify occupied landing spots

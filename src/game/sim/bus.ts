@@ -421,8 +421,10 @@ function stepPoles(b: Bus, net: Network, dt: number) {
   }
 }
 
-const CIRCLES = [-1.9, 0.9, 3.7, 6.5, 8.4]; // along the body, from the rear axle
-const CIRCLE_R = 1.45;
+export const BUS_BODY_OFFSETS = [-1.9, 0.9, 3.7, 6.5, 8.4] as const; // from the rear axle
+export const BUS_BODY_RADIUS = 1.45;
+const CIRCLES = BUS_BODY_OFFSETS;
+const CIRCLE_R = BUS_BODY_RADIUS;
 
 function collide(b: Bus, extra: readonly { x: number; z: number; r: number }[]) {
   const fx = fwdX(b);

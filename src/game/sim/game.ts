@@ -4,6 +4,8 @@ import {
   type Bus,
   type BusInput,
   HALF_WIDTH,
+  BUS_BODY_OFFSETS,
+  BUS_BODY_RADIUS,
   ORIGIN_AHEAD,
   type Gear,
   createBus,
@@ -703,13 +705,7 @@ function stepLights(g: Game) {
   g.inCrossing = !!crossing;
 }
 
-const busPts = [
-  { x: 0, z: 0, r: 1.45 },
-  { x: 0, z: 0, r: 1.45 },
-  { x: 0, z: 0, r: 1.45 },
-  { x: 0, z: 0, r: 1.45 },
-  { x: 0, z: 0, r: 1.45 },
-];
+const busPts = BUS_BODY_OFFSETS.map(() => ({ x: 0, z: 0, r: BUS_BODY_RADIUS }));
 const carCircles: { x: number; z: number; r: number }[] = [];
 const trafficHazards: TrafficHazard[] = [];
 
@@ -730,7 +726,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   }
   const fx = Math.sin(b.heading);
   const fz = Math.cos(b.heading);
-  [-1.9, 0.9, 3.7, 6.5, 8.4].forEach((o, i) => {
+  BUS_BODY_OFFSETS.forEach((o, i) => {
     const p = busPts[i];
     if (p) {
       p.x = b.x + fx * o;
@@ -850,15 +846,49 @@ export function actionSignal(g: Game, s: Signal) {
   updateNav(g);
 }
 
-/** T: call the tow truck: back onto the nearest wire, at a price. */
+/** T: call the tow truck: onto nearby wires with room for the whole bus, at a price. */
 export function actionTow(g: Game) {
   const b = g.bus;
-  const n = nearestOnNetwork(g.net, b.x, b.z, (e) => e.kind === "lane" && e.len > 40);
-  if (!n) return;
-  const e = g.net.edges[n.edge];
+  const checked = new Set<number>();
+  const candidate = createBus(b.x, b.z, b.heading);
+  let landing: { edge: number; s: number } | undefined;
+  for (let lane = 0; lane < 12 && !landing; lane++) {
+    const n = nearestOnNetwork(g.net, b.x, b.z,
+      (e) => e.kind === "lane" && e.len > 40 && !checked.has(e.id));
+    if (!n || n.dist > 160) break;
+    checked.add(n.edge);
+    const e = g.net.edges[n.edge]!;
+    const preferred = Math.max(2, Math.min(e.len - 25, n.s));
+    for (let distance = 0; distance <= 120 && !landing; distance += 4) {
+      for (const sign of distance === 0 ? [1] : [-1, 1]) {
+        const s = preferred + sign * distance;
+        if (s < 2 || s > e.len - 25) continue;
+        placeOnWire(candidate, g.net, n.edge, s);
+        if (Math.hypot(candidate.x - b.x, candidate.z - b.z) > 160) continue;
+        const fx = Math.sin(candidate.heading), fz = Math.cos(candidate.heading);
+        const occupied = BUS_BODY_OFFSETS.some((off) => {
+          const x = candidate.x + fx * off, z = candidate.z + fz * off;
+          return g.traffic.cars.some((c) => {
+            const dx = x - c.x, dz = z - c.z;
+            const tx = Math.sin(c.heading), tz = Math.cos(c.heading);
+            const along = dx * tx + dz * tz, side = -dx * tz + dz * tx;
+            const half = c.kind === "bus" ? 4.5 : c.kind === "bike" ? 0.5 : 1.6;
+            const radius = c.kind === "bus" ? 1.3 : c.kind === "bike" ? 0.45 : 1.05;
+            return Math.hypot(Math.max(0, Math.abs(along) - half), side) < BUS_BODY_RADIUS + radius + 0.6;
+          }) || g.streetLife.walkers.some((p) =>
+            Math.hypot(x - p.x, z - p.z) < BUS_BODY_RADIUS + 0.9);
+        });
+        if (!occupied) { landing = { edge: n.edge, s }; break; }
+      }
+    }
+  }
+  if (!landing) {
+    say(g, "No clear towing spot nearby. Wait for traffic to move and try again.", "info", 4);
+    return;
+  }
   b.doorsOpen = false;
   b.doors = 0;
-  placeOnWire(b, g.net, n.edge, Math.max(2, Math.min((e?.len ?? 20) - 25, n.s)));
+  placeOnWire(b, g.net, landing.edge, landing.s);
   b.battery = Math.max(b.battery, 0.35);
   if (g.phase === "driving") charge(g, TOW_PENALTY);
   g.fx.push("contact");
