@@ -21,7 +21,8 @@ export function cockpitPose(b: BodyState, position: THREE.Vector3, target: THREE
   yaw.set(0, b.heading, 0);
   const cx = b.x + Math.sin(b.heading) * ORIGIN_AHEAD;
   const cz = b.z + Math.cos(b.heading) * ORIGIN_AHEAD;
-  position.set(0.68, 2.02, 4.5).applyEuler(body).applyEuler(yaw);
+  // Lower the eye point to open the upper windscreen view toward overhead signals.
+  position.set(0.68, 1.72, 4.5).applyEuler(body).applyEuler(yaw);
   target.set(0.68, 1.5, 30).applyEuler(body).applyEuler(yaw);
   up.set(0, 1, 0).applyEuler(body).applyEuler(yaw);
   position.x += cx;

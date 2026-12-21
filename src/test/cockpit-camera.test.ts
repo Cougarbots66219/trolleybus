@@ -20,7 +20,7 @@ describe("driver's seat stays attached to the braking bus", () => {
       new THREE.Vector3(1, 1, 1),
     );
     const inverse = outer.multiply(body).invert();
-    expect(position.applyMatrix4(inverse).distanceTo(new THREE.Vector3(0.68, 2.02, 4.5))).toBeLessThan(1e-10);
+    expect(position.applyMatrix4(inverse).distanceTo(new THREE.Vector3(0.68, 1.72, 4.5))).toBeLessThan(1e-10);
     expect(target.applyMatrix4(inverse).distanceTo(new THREE.Vector3(0.68, 1.5, 30))).toBeLessThan(1e-10);
     expect(up.transformDirection(inverse).distanceTo(new THREE.Vector3(0, 1, 0))).toBeLessThan(1e-10);
   });
