@@ -25,8 +25,10 @@ export const frameFx: string[] = [];
 
 export type TimeOfDay = "day" | "sunset" | "night";
 export type Weather = "clear" | "rain" | "fog";
-export type CameraMode = "chase" | "cockpit" | "poles" | "top";
+export type CameraMode = "chase" | "cockpit" | "poles" | "top" | "reverse";
 export const CAMERA_MODES: CameraMode[] = ["chase", "cockpit", "poles", "top"];
+/** The tram has every bus view plus the rear cab looking back. */
+export const TRAM_CAMERA_MODES: CameraMode[] = [...CAMERA_MODES, "reverse"];
 
 export interface Ui {
   units: Units;
@@ -67,6 +69,7 @@ const subscribe = (l: () => void) => {
 export const useUi = () => useSyncExternalStore(subscribe, getUi, getUi);
 
 export function nextCamera() {
-  const i = CAMERA_MODES.indexOf(ui.camera);
-  setUi({ camera: CAMERA_MODES[(i + 1) % CAMERA_MODES.length] ?? "chase" });
+  const modes = getGame().mode === "train" ? TRAM_CAMERA_MODES : CAMERA_MODES;
+  const i = modes.indexOf(ui.camera);
+  setUi({ camera: modes[(i + 1) % modes.length] ?? "chase" });
 }

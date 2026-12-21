@@ -16,8 +16,15 @@ const KERB = [0.42, 0.41, 0.39] as const;
 export function Bulbs() {
   const { weather, quality } = useUi();
   const { chunks, material } = useMemo(() => {
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
-    const builders = new Map<string, { x: number; z: number; pos: number[]; nor: number[]; col: number[]; idx: number[] }>();
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.95,
+      side: THREE.DoubleSide,
+    });
+    const builders = new Map<
+      string,
+      { x: number; z: number; pos: number[]; nor: number[]; col: number[]; idx: number[] }
+    >();
     for (const bulb of cityBulbs()) {
       const first = bulb.pts[0];
       if (!first) continue;
@@ -41,7 +48,8 @@ export function Bulbs() {
       const a = bulb.pts[1] ?? first;
       const b = bulb.pts[2] ?? first;
       const up = (a.z - first.z) * (b.x - first.x) - (a.x - first.x) * (b.z - first.z) > 0;
-      for (let i = 1; i < n - 1; i++) c.idx.push(top, top + (up ? i : i + 1), top + (up ? i + 1 : i));
+      for (let i = 1; i < n - 1; i++)
+        c.idx.push(top, top + (up ? i : i + 1), top + (up ? i + 1 : i));
       // the kerb faces
       for (let i = 0; i < n; i++) {
         const p = bulb.pts[i];

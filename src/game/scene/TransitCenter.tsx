@@ -27,8 +27,17 @@ function ribbon(pts: Sample[], half: number, y: number): THREE.BufferGeometry {
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
+  g.setAttribute(
+    "normal",
+    new THREE.Float32BufferAttribute(
+      pos.map((_, i) => (i % 3 === 1 ? 1 : 0)),
+      3,
+    ),
+  );
+  g.setAttribute(
+    "uv",
+    new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2),
+  );
   g.setIndex(idx);
   return g;
 }
@@ -105,8 +114,11 @@ function Center({ terminal }: { terminal: Terminal }) {
     // painted lines on the inner side of both aisles, and direction arrows
     const aisleTo = L.streetZ - L.radius;
     for (const x of [L.east - ROAD_HALF + 0.3, L.west + ROAD_HALF - 0.3])
-      parts[7]?.push(new THREE.PlaneGeometry(0.15, aisleTo - L.turnZ)
-        .rotateX(-Math.PI / 2).translate(x + dx, ROAD_Y, (L.turnZ + aisleTo) / 2 + dz));
+      parts[7]?.push(
+        new THREE.PlaneGeometry(0.15, aisleTo - L.turnZ)
+          .rotateX(-Math.PI / 2)
+          .translate(x + dx, ROAD_Y, (L.turnZ + aisleTo) / 2 + dz),
+      );
     const arrow = (x: number, z: number, ax: number, az: number) => {
       const yaw = Math.atan2(-ax, -az);
       const head = new THREE.ShapeGeometry(
@@ -134,8 +146,11 @@ function Center({ terminal }: { terminal: Terminal }) {
         z = bay.stop.z - dz;
       const cx = x + side * 4.4;
       // stop line ahead of the bus
-      parts[7]?.push(new THREE.PlaneGeometry(ROAD_HALF * 2 - 1.2, 0.4)
-        .rotateX(-Math.PI / 2).translate(x + dx, ROAD_Y, z + bay.stop.dirZ * 6.5 + dz));
+      parts[7]?.push(
+        new THREE.PlaneGeometry(ROAD_HALF * 2 - 1.2, 0.4)
+          .rotateX(-Math.PI / 2)
+          .translate(x + dx, ROAD_Y, z + bay.stop.dirZ * 6.5 + dz),
+      );
       box(1, cx, 0.135, bayMid, 5, 0.27, bayLen);
       box(3, x + side * 2.15, 0.28, bayMid, 0.5, 0.025, bayLen);
       for (const o of [-8, 8]) {

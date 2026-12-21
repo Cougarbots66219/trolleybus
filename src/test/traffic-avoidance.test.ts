@@ -11,23 +11,42 @@ import {
 
 describe("drivers give the player bus room", () => {
   it("lets a turning transit-center bus clear a car behind it without moving into the car", () => {
-    const g = createGame(), t = g.traffic;
+    const g = createGame(),
+      t = g.traffic;
     const bus = t.cars.find((c) => c.kind === "bus")!;
     const car = t.cars.find((c) => c.kind === "car")!;
     const terminal = g.terminals[1]!;
-    const turn = terminal.edges.map((id) => t.net.edges[id + (t.wireEdgeOffset ?? 0)])
+    const turn = terminal.edges
+      .map((id) => t.net.edges[id + (t.wireEdgeOffset ?? 0)])
       .find((e) => e?.kind === "left" && e.pts[0]!.z > terminal.site.maxZ)!;
-    Object.assign(bus, { edge: turn.id, s: turn.len * 0.7, v: 0, lat: 0,
-      next: t.net.nodes[turn.to]!.out[0], routePath: [] });
+    Object.assign(bus, {
+      edge: turn.id,
+      s: turn.len * 0.7,
+      v: 0,
+      lat: 0,
+      next: t.net.nodes[turn.to]!.out[0],
+      routePath: [],
+    });
     delete bus.allowedRouteIndices;
     const p = trafficPosition(t, bus);
     Object.assign(bus, { x: p.x, z: p.z, heading: Math.atan2(p.tx, p.tz) });
-    const lane = t.net.edges.find((e) => e.kind === "lane" && e.heading === 3 &&
-      e.id < (t.wireEdgeOffset ?? t.bikeEdgeOffset) &&
-      e.pts[0]!.x > p.x && e.pts.at(-1)!.x < p.x && Math.abs(e.pts[0]!.z - p.z) < 4)!;
+    const lane = t.net.edges.find(
+      (e) =>
+        e.kind === "lane" &&
+        e.heading === 3 &&
+        e.id < (t.wireEdgeOffset ?? t.bikeEdgeOffset) &&
+        e.pts[0]!.x > p.x &&
+        e.pts.at(-1)!.x < p.x &&
+        Math.abs(e.pts[0]!.z - p.z) < 4,
+    )!;
     const startX = lane.pts[0]!.x;
-    Object.assign(car, { edge: lane.id, s: startX - p.x + 6.25, v: 0, lat: 0,
-      next: t.net.nodes[lane.to]!.out[0] });
+    Object.assign(car, {
+      edge: lane.id,
+      s: startX - p.x + 6.25,
+      v: 0,
+      lat: 0,
+      next: t.net.nodes[lane.to]!.out[0],
+    });
     const q = trafficPosition(t, car);
     Object.assign(car, { x: q.x, z: q.z, heading: Math.atan2(q.tx, q.tz) });
     t.cars = [bus, car];

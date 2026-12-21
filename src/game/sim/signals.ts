@@ -2,6 +2,7 @@
 // Pure TypeScript: no React, no three.js.
 import { GRID_AVENUES, GRID_STREETS } from "./routes";
 import { AVENUES, STREETS, type RoadSpec } from "./world";
+import { onRailRoute } from "./rail-plan";
 
 export const GREEN_TIME = 14;
 export const YELLOW_TIME = 3;
@@ -68,7 +69,9 @@ export function stepTransitPriority(p: TransitPriority, clock: number) {
       setPriorityPhase(p, e, pending.at, pending.target);
       delete e.pending;
       e.extension = 0;
-      e.cooldown = clock + 10;
+      // A vehicle that stays at the crossing must not win every phase: the cross street
+      // and the walk get their full turn before the next early green.
+      e.cooldown = clock + SIGNAL_CYCLE;
     }
   }
 }
@@ -153,8 +156,9 @@ export const pedestrianMayStart = (clock: number, offset: number, crossingSecond
   const t = cycleTime(clock, offset);
   return t >= SIGNAL_WINDOWS.walk[0] && t + crossingSeconds + 0.5 < SIGNAL_WINDOWS.walk[1];
 };
-/** Protected left arrows at crossings of two 24-metre trunk roads. */
+/** Protected left arrows at crossings of two 24-metre trunk roads, except along the tram routes. */
 export const protectedAt = (x: number, z: number) =>
+  !onRailRoute(x, z) &&
   GRID_AVENUES.some((a) => Math.abs(a.c - x) < 0.1 && a.w >= 24) &&
   GRID_STREETS.some((s) => Math.abs(s.c - z) < 0.1 && s.w >= 24);
 export function movementState(

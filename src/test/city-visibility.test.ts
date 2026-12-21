@@ -10,7 +10,10 @@ describe("permanently replaced city paint", () => {
     expect(isOriginalCityPaint(paint)).toBe(true);
   });
   it("excludes unnamed primitive children without excluding the road underneath", () => {
-    const ground = new Group(), paint = new Group(), primitive = new Mesh(), road = new Mesh();
+    const ground = new Group(),
+      paint = new Group(),
+      primitive = new Mesh(),
+      road = new Mesh();
     paint.name = "CITY_Road_Markings";
     road.name = "CITY_Road_Network";
     paint.add(primitive);

@@ -51,9 +51,19 @@ export function BusLanes({ net }: { net: Network }) {
   const { chunks, material, texture } = useMemo(() => {
     const texture = makePaint();
     texture.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
-    const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.92, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
+    const material = new THREE.MeshStandardMaterial({
+      map: texture,
+      roughness: 0.92,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1.5,
+      polygonOffsetUnits: -1.5,
+    });
     material.onBeforeCompile = cutRailTrenches;
-    const builders = new Map<string, { x: number; z: number; pos: number[]; uv: number[]; idx: number[] }>();
+    const builders = new Map<
+      string,
+      { x: number; z: number; pos: number[]; uv: number[]; idx: number[] }
+    >();
     for (const e of net.edges) {
       const a = e.pts[0];
       const b = e.pts[e.pts.length - 1];
@@ -73,14 +83,33 @@ export function BusLanes({ net }: { net: Network }) {
       const rz = dx * BUS_LANE_HALF_WIDTH;
       const base = c.pos.length / 3;
       const reps = Math.max(1, Math.round(e.len / BUS_LANE_MARK_EVERY));
-      c.pos.push(a.x - rx, PAINT_Y, a.z - rz, a.x + rx, PAINT_Y, a.z + rz, b.x + rx, PAINT_Y, b.z + rz, b.x - rx, PAINT_Y, b.z - rz);
+      c.pos.push(
+        a.x - rx,
+        PAINT_Y,
+        a.z - rz,
+        a.x + rx,
+        PAINT_Y,
+        a.z + rz,
+        b.x + rx,
+        PAINT_Y,
+        b.z + rz,
+        b.x - rx,
+        PAINT_Y,
+        b.z - rz,
+      );
       c.uv.push(0, 0, 1, 0, 1, reps, 0, reps);
       c.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
     const chunks = [...builders.values()].map((c) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(c.pos, 3));
-      g.setAttribute("normal", new THREE.Float32BufferAttribute(c.pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      g.setAttribute(
+        "normal",
+        new THREE.Float32BufferAttribute(
+          c.pos.map((_, i) => (i % 3 === 1 ? 1 : 0)),
+          3,
+        ),
+      );
       g.setAttribute("uv", new THREE.Float32BufferAttribute(c.uv, 2));
       g.setIndex(c.idx);
       const mesh = new THREE.Mesh(g, material);

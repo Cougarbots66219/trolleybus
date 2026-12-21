@@ -5,7 +5,13 @@ import * as THREE from "three";
 
 import busModel from "@/assets/models/trolleybus.glb.asset.json";
 
-import { ORIGIN_AHEAD, POLE_BASE_AHEAD, POLE_BASE_HEIGHT, POLE_LENGTH, POLE_SPACING } from "../sim/bus";
+import {
+  ORIGIN_AHEAD,
+  POLE_BASE_AHEAD,
+  POLE_BASE_HEIGHT,
+  POLE_LENGTH,
+  POLE_SPACING,
+} from "../sim/bus";
 import { getGame, getUi } from "../store";
 import { setBodyRotation } from "./busPose";
 
@@ -27,12 +33,22 @@ const BUS_INV = new THREE.Matrix4();
  * Bus space: x across, y up from the road, z along the bus (front at about +6, rear at about -6).
  */
 function liveryMaterial(): THREE.MeshPhysicalMaterial {
-  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.3, roughness: 0.3, clearcoat: 0.9, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
+  const m = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    metalness: 0.3,
+    roughness: 0.3,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.12,
+    side: THREE.DoubleSide,
+  });
   m.onBeforeCompile = (shader) => {
     shader.uniforms["uBusInv"] = { value: BUS_INV };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nuniform mat4 uBusInv;\nvarying vec3 vBus;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBus = (uBusInv * modelMatrix * vec4(transformed, 1.0)).xyz;");
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvBus = (uBusInv * modelMatrix * vec4(transformed, 1.0)).xyz;",
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vBus;")
       .replace(
@@ -72,16 +88,58 @@ function liveryMaterial(): THREE.MeshPhysicalMaterial {
 function buildMaterials(): Record<string, THREE.Material> {
   return {
     exterior: liveryMaterial(),
-    glass_beffio: new THREE.MeshPhysicalMaterial({ color: 0x1a262c, metalness: 0.7, roughness: 0.06, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }),
-    interior: new THREE.MeshStandardMaterial({ color: 0x6d737a, roughness: 0.85, side: THREE.DoubleSide }),
-    dash: new THREE.MeshStandardMaterial({ color: 0x1c1f23, roughness: 0.7, side: THREE.DoubleSide }),
-    gauges: new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0x3fd0ff, emissiveIntensity: 0.6 }),
-    placa_electronica: new THREE.MeshStandardMaterial({ color: 0x1a0e00, emissive: 0xff8a00, emissiveIntensity: 1.6, side: THREE.DoubleSide }),
+    glass_beffio: new THREE.MeshPhysicalMaterial({
+      color: 0x1a262c,
+      metalness: 0.7,
+      roughness: 0.06,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    interior: new THREE.MeshStandardMaterial({
+      color: 0x6d737a,
+      roughness: 0.85,
+      side: THREE.DoubleSide,
+    }),
+    dash: new THREE.MeshStandardMaterial({
+      color: 0x1c1f23,
+      roughness: 0.7,
+      side: THREE.DoubleSide,
+    }),
+    gauges: new THREE.MeshStandardMaterial({
+      color: 0x111111,
+      emissive: 0x3fd0ff,
+      emissiveIntensity: 0.6,
+    }),
+    placa_electronica: new THREE.MeshStandardMaterial({
+      color: 0x1a0e00,
+      emissive: 0xff8a00,
+      emissiveIntensity: 1.6,
+      side: THREE.DoubleSide,
+    }),
     custom_plate: new THREE.MeshStandardMaterial({ color: 0xf3f0e0, roughness: 0.5 }),
-    mirrors: new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.6, roughness: 0.3, side: THREE.DoubleSide }),
-    "07___Default": new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.8, side: THREE.DoubleSide }),
-    "02___Default": new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.82, metalness: 0.1 }),
-    Material__93: new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.82, metalness: 0.1 }),
+    mirrors: new THREE.MeshStandardMaterial({
+      color: 0x15171a,
+      metalness: 0.6,
+      roughness: 0.3,
+      side: THREE.DoubleSide,
+    }),
+    "07___Default": new THREE.MeshStandardMaterial({
+      color: 0x14161a,
+      roughness: 0.8,
+      side: THREE.DoubleSide,
+    }),
+    "02___Default": new THREE.MeshStandardMaterial({
+      color: 0x17181a,
+      roughness: 0.82,
+      metalness: 0.1,
+    }),
+    Material__93: new THREE.MeshStandardMaterial({
+      color: 0x17181a,
+      roughness: 0.82,
+      metalness: 0.1,
+    }),
   };
 }
 
@@ -94,15 +152,26 @@ interface Rig {
 /** Roof gear the diesel model lacks: base, two sprung poles with shoes, retriever drums and ropes. */
 function buildPoleRig(): Rig {
   const root = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: 0x23272b, metalness: 0.75, roughness: 0.4 });
-  const bright = new THREE.MeshStandardMaterial({ color: 0xa9adb2, metalness: 0.9, roughness: 0.3 });
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x23272b,
+    metalness: 0.75,
+    roughness: 0.4,
+  });
+  const bright = new THREE.MeshStandardMaterial({
+    color: 0xa9adb2,
+    metalness: 0.9,
+    roughness: 0.3,
+  });
   const carbon = new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.6 });
   const plate = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.12, 1.9), steel);
   plate.position.set(0, POLE_BASE_HEIGHT - 0.14, BASE_Z - 0.1);
   plate.castShadow = true;
   root.add(plate);
   // insulated walkway and cable duct behind the bases, where the poles rest when hooked
-  const duct = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 4.4), new THREE.MeshStandardMaterial({ color: 0x3b3f44, roughness: 0.7 }));
+  const duct = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, 0.08, 4.4),
+    new THREE.MeshStandardMaterial({ color: 0x3b3f44, roughness: 0.7 }),
+  );
   duct.position.set(0, POLE_BASE_HEIGHT - 0.2, BASE_Z - 3.2);
   root.add(duct);
   const hook = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.22, 0.08), steel);
@@ -166,9 +235,21 @@ interface Lamps {
 
 function buildLamps(): Lamps {
   const root = new THREE.Group();
-  const head = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xfff0c8, emissiveIntensity: 0.4 });
-  const tail = new THREE.MeshStandardMaterial({ color: 0x5a0a0a, emissive: 0xff1010, emissiveIntensity: 0.4 });
-  const left = new THREE.MeshStandardMaterial({ color: 0x6a3a00, emissive: 0xff9000, emissiveIntensity: 0 });
+  const head = new THREE.MeshStandardMaterial({
+    color: 0xfff6dd,
+    emissive: 0xfff0c8,
+    emissiveIntensity: 0.4,
+  });
+  const tail = new THREE.MeshStandardMaterial({
+    color: 0x5a0a0a,
+    emissive: 0xff1010,
+    emissiveIntensity: 0.4,
+  });
+  const left = new THREE.MeshStandardMaterial({
+    color: 0x6a3a00,
+    emissive: 0xff9000,
+    emissiveIntensity: 0,
+  });
   const right = left.clone();
   const add = (mat: THREE.Material, x: number, y: number, z: number, w: number, h: number) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), mat);
@@ -230,7 +311,9 @@ export function BusView() {
     const find = (n: string) => model.getObjectByName(n) ?? null;
     const p = parts.current;
     p.steer = [find("Wheel_Pivot"), find("Wheel_Pivot_1")].filter((o): o is THREE.Object3D => !!o);
-    p.roll = [...p.steer, find("Wheel_Pivot_2"), find("Wheel_Pivot_3")].filter((o): o is THREE.Object3D => !!o);
+    p.roll = [...p.steer, find("Wheel_Pivot_2"), find("Wheel_Pivot_3")].filter(
+      (o): o is THREE.Object3D => !!o,
+    );
     for (const o of p.roll) o.rotation.order = "YXZ";
     // each doorway has two leaves that part: one slides towards the rear, one towards the front
     const leaves: [string, number][] = [
@@ -269,7 +352,11 @@ export function BusView() {
     // model units are centimetres
     for (const d of p.doors) {
       const open = b.doors;
-      d.node.position.set(d.home.x - Math.min(1, open * 3) * 9, d.home.y, d.home.z + d.slide * Math.max(0, open - 0.25) * 62);
+      d.node.position.set(
+        d.home.x - Math.min(1, open * 3) * 9,
+        d.home.y,
+        d.home.z + d.slide * Math.max(0, open - 0.25) * 62,
+      );
     }
     for (let i = 0; i < 2; i++) {
       const pole = rig.poles[i];
@@ -281,7 +368,12 @@ export function BusView() {
       const h = POLE_LENGTH * Math.cos(pitch);
       const side = i === 0 ? 1 : -1;
       const attr = rope.geometry.getAttribute("position") as THREE.BufferAttribute;
-      attr.setXYZ(0, pole.position.x - Math.sin(yaw) * h, POLE_BASE_HEIGHT + POLE_LENGTH * Math.sin(pitch), BASE_Z - Math.cos(yaw) * h);
+      attr.setXYZ(
+        0,
+        pole.position.x - Math.sin(yaw) * h,
+        POLE_BASE_HEIGHT + POLE_LENGTH * Math.sin(pitch),
+        BASE_Z - Math.cos(yaw) * h,
+      );
       attr.setXYZ(1, side * DRUM.x, DRUM.y, DRUM.z);
       attr.needsUpdate = true;
     }
@@ -290,7 +382,8 @@ export function BusView() {
     const dark = ui.time !== "day" || ui.weather !== "clear";
     const blink = Math.floor(state.clock.elapsedTime / 0.42) % 2 === 0;
     lamps.head.emissiveIntensity = dark ? 3 : 0.5;
-    lamps.tail.emissiveIntensity = (dark ? 1 : 0.3) + (b.motor < 0 || (Math.abs(b.v) < 0.1 && g.phase === "driving") ? 2.2 : 0);
+    lamps.tail.emissiveIntensity =
+      (dark ? 1 : 0.3) + (b.motor < 0 || (Math.abs(b.v) < 0.1 && g.phase === "driving") ? 2.2 : 0);
     lamps.left.emissiveIntensity = b.signal === -1 && blink ? 3.5 : 0;
     lamps.right.emissiveIntensity = b.signal === 1 && blink ? 3.5 : 0;
     for (const l of lamps.beams) l.intensity = ui.time === "night" ? 900 : dark ? 250 : 0;

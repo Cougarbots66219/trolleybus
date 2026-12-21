@@ -4,7 +4,8 @@ import * as THREE from "three";
 
 import { ORIGIN_AHEAD } from "../sim/bus";
 import { getGame, getUi } from "../store";
-import { railPoint } from "../sim/rail";
+import { railPoint, TRAIN_LENGTH } from "../sim/rail";
+import { tramView } from "../view";
 import { cockpitPose } from "./busPose";
 
 const want = new THREE.Vector3();
@@ -23,22 +24,56 @@ export function CameraRig() {
     const train = g.rail.trains[g.rail.player ?? -1];
     const line = train && g.rail.lines[train.line];
     if (g.mode === "train" && train && line) {
-      const p = railPoint(line, train.s, train.dir),
-        fx = Math.sin(p.heading),
-        fz = Math.cos(p.heading);
-      const cab = getUi().camera === "cockpit";
+      const view = tramView(getUi().camera, train.gear, railPoint(line, train.s).y < -0.2);
+      const place = (at: number, up: number) => {
+        const p = railPoint(line, train.s + at);
+        return { ...p, y: p.y + up };
+      };
+      const half = TRAIN_LENGTH / 2;
+      let eye = place(-half - 14, 0),
+        aim = place(half, 2.2),
+        fov = 58;
       camera.up.set(0, 1, 0);
-      camera.position.set(
-        p.x - fx * (cab ? -8 : 24),
-        p.y + (cab ? 2.4 : p.y < -0.2 ? 3.8 : 7),
-        p.z - fz * (cab ? -8 : 24),
-      );
-      camera.lookAt(p.x + fx * 35, p.y + 2.2, p.z + fz * 35);
-      camera.fov = cab ? 72 : 58;
-      camera.updateProjectionMatrix();
+      if (view === "cockpit") {
+        // The driver sits in the leading cab.
+        eye = place(half - 1.6, 2.4);
+        aim = place(half + 35, 2.2);
+        aim.x = eye.x + Math.sin(eye.heading) * 35;
+        aim.z = eye.z + Math.cos(eye.heading) * 35;
+        fov = 72;
+      } else if (view === "reverse") {
+        // The rear cab, looking back along the track.
+        eye = place(-half + 1.6, 2.4);
+        aim = { ...eye, y: eye.y - 0.2 };
+        aim.x = eye.x - Math.sin(eye.heading) * 35;
+        aim.z = eye.z - Math.cos(eye.heading) * 35;
+        fov = 72;
+      } else if (view === "poles") {
+        // On the roof, looking back at the rear pantograph on the wire.
+        eye = place(3.2, 4.0);
+        aim = place(-6.5, 4.5);
+        fov = 66;
+      } else if (view === "top") {
+        eye = place(0, 95);
+        aim = place(0, 0);
+        eye.z += 0.01;
+        camera.up.set(0, 0, -1);
+        fov = 50;
+      } else {
+        // The outside view trails the last body round curves, lower inside the tunnel.
+        const lead = place(half, 0);
+        eye.y = lead.y + (lead.y < -0.2 ? 3.8 : 7);
+      }
+      camera.position.set(eye.x, eye.y, eye.z);
+      camera.lookAt(aim.x, aim.y, aim.z);
+      if (camera.fov !== fov) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+      lastMode.current = "";
       return;
     }
-    const mode = getUi().camera;
+    const mode = getUi().camera === "reverse" ? "chase" : getUi().camera;
     camera.up.set(0, 1, 0);
     const fx = Math.sin(b.heading);
     const fz = Math.cos(b.heading);

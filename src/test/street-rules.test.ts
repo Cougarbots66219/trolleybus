@@ -54,8 +54,16 @@ describe("overhead stoplights on all streets", () => {
     traffic.cars.forEach((c, i) => {
       const s = 30 - i * 9;
       pointAt(lane, s, tmp);
-      Object.assign(c, { edge: lane.id, s, v: 0, next: -1, lat: 0,
-        x: tmp.x, z: tmp.z, heading: 0 });
+      Object.assign(c, {
+        edge: lane.id,
+        s,
+        v: 0,
+        next: -1,
+        lat: 0,
+        x: tmp.x,
+        z: tmp.z,
+        heading: 0,
+      });
     });
     for (let i = 0; i < 900; i++) stepTraffic(traffic, DT, [], red);
     expect(traffic.cars.every((c) => c.v < 0.1)).toBe(true);
@@ -190,7 +198,11 @@ describe("training mode", () => {
     const g = shift();
     const line = g.lines[g.line];
     if (!line) throw new Error("no line");
-    const k = line.path.findIndex((id) => ["left", "right"].includes(g.net.edges[id]?.kind ?? "") && (g.net.edges[id]?.junction ?? -1) >= 0);
+    const k = line.path.findIndex(
+      (id) =>
+        ["left", "right"].includes(g.net.edges[id]?.kind ?? "") &&
+        (g.net.edges[id]?.junction ?? -1) >= 0,
+    );
     const turn = g.net.edges[line.path[k] ?? -1];
     const lane = g.net.edges[line.path[k - 1] ?? -1];
     const next = line.stops.findIndex((s) => (line.index.get(s.edge) ?? 0) > k);

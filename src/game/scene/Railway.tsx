@@ -1,19 +1,27 @@
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef, useEffect } from "react";
+import { Suspense, useMemo, useRef, useEffect } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { TramModel } from "./TramModel";
-import { RailWires } from "./RailWires";
+import { RailCurveSpans, RailWires } from "./RailWires";
 import {
   railPoint,
   railHeight,
-  railStationLayout,
+  railCurve,
+  railStationAt,
   railTunnelEnclosed,
   RAIL_BOARDING_HEIGHT,
+  RAIL_OFFSET,
+  RAIL_PLATFORM_EDGE,
+  RAIL_STATION_HALF_LENGTH,
+  RAIL_STREET_PLATFORM,
+  RAIL_SURFACE,
   type RailLine,
+  type RailStop,
 } from "../sim/rail";
 import { getGame, getUi } from "../store";
 import { viewRange } from "../view";
+const LINE_COLOR: Record<string, string> = { J: "#2f8fb8", K: "#8a5cc2" };
 function concreteFinish(shader: THREE.WebGLProgramParametersWithUniforms) {
   shader.vertexShader = `varying vec3 vTunnelSurface;\n${shader.vertexShader}`.replace(
     "#include <begin_vertex>",
@@ -28,52 +36,51 @@ function concreteFinish(shader: THREE.WebGLProgramParametersWithUniforms) {
      diffuseColor.rgb *= 0.92 + grain * 0.12 + mottling * 0.045 - joint * 0.12;`,
   );
 }
+/** One stretch of a single track. In a tunnel each track builds its own (right-hand) half. */
 function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: number }) {
   const ref = useRef<THREE.Group>(null);
   const meshes = useMemo(() => {
     // Merge repeated details per district, not one draw call per sleeper or lamp.
     const parts: THREE.BufferGeometry[][] = Array.from({ length: 7 }, () => []);
-    const box = (
-      material: number,
-      x: number,
-      y: number,
-      z: number,
-      w: number,
-      h: number,
-      d: number,
-      tilt = 0,
-    ) => {
-      const b = new THREE.BoxGeometry(w, h, d);
-      if (line.avenue) b.rotateX(tilt);
-      else b.rotateZ(tilt);
-      b.translate(x, y, z);
-      parts[material]?.push(b);
-    };
+    // `left` is metres to the left of the track centre; the tunnel centre line is at +RAIL_OFFSET.
     const localBox = (
       material: number,
       s: number,
-      side: number,
+      left: number,
       height: number,
       w: number,
       h: number,
       length: number,
       roll = 0,
     ) => {
-      const p = railPoint(line, s, 1);
-      const slope = railHeight(line, s + 0.5) - railHeight(line, s - 0.5);
+      const p = railPoint(line, s);
+      const pitch = Math.atan(railHeight(line, s + 0.5) - railHeight(line, s - 0.5));
       const b = new THREE.BoxGeometry(w, h, length);
+      if (material !== 0 && material !== 2) {
+        // Baked pools of light keep the underground readable without hundreds of lights.
+        const pos = b.getAttribute("position"),
+          colors: number[] = [];
+        for (let i = 0; i < pos.count; i++) {
+          const at = s + pos.getZ(i),
+            up = height + pos.getY(i);
+          const lampDistance = Math.abs(((((at - 2.5) % 20) + 20) % 20) - 10);
+          const pool = Math.exp(-(((10 - lampDistance) / 5) ** 2));
+          const grit = Math.sin(at * 31.3 + up * 11.1 + left * 19.7);
+          const shade = 0.42 + 0.35 * pool + 0.04 * grit;
+          const stain = material === 1 && up < 0.8 ? 0.7 : 1;
+          colors.push(shade * stain, shade * stain * 0.98, shade * stain * 0.94);
+        }
+        b.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      }
       b.rotateZ(roll);
-      b.rotateX(-Math.atan(slope));
-      if (!line.avenue) b.rotateY(Math.PI / 2);
-      b.translate(
-        line.avenue ? line.c + side : p.x,
-        p.y + height,
-        line.avenue ? p.z : line.c - side,
-      );
+      b.rotateX(-pitch);
+      b.rotateY(p.heading);
+      b.translate(p.x + Math.cos(p.heading) * left, p.y + height, p.z - Math.sin(p.heading) * left);
       parts[material]?.push(b);
     };
+    const C = RAIL_OFFSET;
     const arch = (s: number, length: number, rib: boolean) => {
-      for (let k = 0; k < 16; k++) {
+      for (let k = 8; k < 16; k++) {
         const a = (k * Math.PI) / 16,
           b = ((k + 1) * Math.PI) / 16;
         const x1 = 3.6 * Math.cos(a),
@@ -83,7 +90,7 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
         localBox(
           rib ? 5 : 1,
           s,
-          (x1 + x2) / 2,
+          C + (x1 + x2) / 2,
           (y1 + y2) / 2 - (rib ? 0.08 : 0),
           Math.hypot(x2 - x1, y2 - y1) + 0.015,
           rib ? 0.12 : 0.25,
@@ -92,78 +99,48 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
         );
       }
     };
-    for (let s = from; s < to; s += 5) {
-      const end = Math.min(to, s + 5),
+    let s = from;
+    while (s < to) {
+      const end = Math.min(to, s + (railCurve(line, s) || railCurve(line, s + 5) ? 2 : 5)),
         mid = (s + end) / 2,
-        p = railPoint(line, mid, 1),
         y = railHeight(line, mid),
-        slope = (railHeight(line, end) - railHeight(line, s)) / (end - s);
-      const x = line.avenue ? line.c : p.x,
-        z = line.avenue ? p.z : line.c;
-      for (const offset of [-2.55, -1.15, 1.15, 2.55])
-        box(
-          0,
-          x + (line.avenue ? offset : 0),
-          y + 0.06,
-          z + (line.avenue ? 0 : offset),
-          line.avenue ? 0.08 : end - s,
-          0.12,
-          line.avenue ? end - s : 0.08,
-          line.avenue ? -Math.atan(slope) : Math.atan(slope),
-        );
-      if (mid >= line.length * 0.3 - 5 && mid <= line.length * 0.7 + 5) {
-        localBox(4, mid, 0, -0.3, 7, 0.4, end - s);
-        const enclosed = railTunnelEnclosed(line, mid);
-        // Retaining walls reach the street throughout the open ramp; no exposed world underside.
-        const wallHeight = enclosed ? 3.3 : Math.max(3.3, -y + 0.5);
-        for (const side of [-3.6, 3.6])
-          localBox(1, mid, side, wallHeight / 2 - 0.15, 0.25, wallHeight, end - s + 0.03);
-        if (enclosed) arch(mid, end - s, false);
-        // Low side maintenance walks leave both train envelopes clear.
-        for (const side of [-3.15, 3.15]) {
-          localBox(6, mid, side, 0.18, 0.55, 0.36, end - s);
-          localBox(5, mid, side * 1.07, 2.1, 0.13, 0.16, end - s);
-          for (const h of [1.5, 1.65, 1.8]) localBox(5, mid, side * 1.1, h, 0.045, 0.045, end - s);
-        }
+        len = end - s;
+      for (const side of [-0.7, 0.7]) localBox(0, mid, side, 0.06, 0.08, 0.12, len + 0.02);
+      if (y < RAIL_SURFACE - 1e-6 || railHeight(line, end) < RAIL_SURFACE - 1e-6) {
+        localBox(4, mid, C - 1.75, -0.3, 3.5, 0.4, len + 0.03);
         for (let sleeper = s + 0.3; sleeper < end; sleeper += 0.75)
-          for (const side of [-1.85, 1.85]) localBox(3, sleeper, side, -0.055, 2.05, 0.13, 0.22);
-        if (Math.round(s) % 10 === 0) {
-          if (enclosed) arch(mid, 0.12, true);
-          for (const side of [-3.42, 3.42]) localBox(5, mid, side, 1.55, 0.12, 3.1, 0.12);
-        }
-        if (Math.round(s) % 20 === 0)
-          for (const side of [-3.35, 3.35]) {
-            localBox(5, mid, side, 3.05, 0.25, 0.22, 1.5);
-            localBox(2, mid, side * 0.98, 2.98, 0.22, 0.08, 1.25);
+          localBox(3, sleeper, 0, -0.055, 2.05, 0.13, 0.22);
+        if (!railStationAt(line, mid)) {
+          const enclosed = railTunnelEnclosed(line, mid);
+          // Open ramps get retaining walls up to a street parapet; no exposed world underside.
+          const wallHeight = enclosed ? 3.3 : RAIL_SURFACE - y + 1.05;
+          localBox(1, mid, C - 3.6, wallHeight / 2 - 0.15, 0.25, wallHeight, len + 0.03);
+          if (enclosed) arch(mid, len, false);
+          // Low side maintenance walk leaves the tram envelope clear.
+          localBox(6, mid, C - 3.15, 0.18, 0.55, 0.36, len);
+          if (wallHeight > 2.4) {
+            localBox(5, mid, C - 3.37, 2.1, 0.13, 0.16, len);
+            for (const h of [1.5, 1.65, 1.8]) localBox(5, mid, C - 3.465, h, 0.045, 0.045, len);
           }
+          if (Math.round(s) % 10 === 0) {
+            if (enclosed) arch(mid, 0.12, true);
+            localBox(5, mid, C - 3.42, wallHeight / 2 - 0.1, 0.12, wallHeight - 0.2, 0.12);
+          }
+          if (Math.round(s) % 20 === 0 && wallHeight > 3.2) {
+            localBox(5, mid, C - 3.35, 3.05, 0.25, 0.22, 1.5);
+            localBox(2, mid, C - 3.283, 2.98, 0.22, 0.08, 1.25);
+          }
+        }
       }
+      s = end;
     }
     const geometries = parts.map((p) => (p.length ? mergeGeometries(p) : null));
     parts.flat().forEach((p) => p.dispose());
-    // Baked pools of light keep the underground readable without hundreds of lights.
-    for (const index of [1, 3, 4, 5, 6]) {
-      const geometry = geometries[index];
-      if (!geometry) continue;
-      const pos = geometry.getAttribute("position"),
-        colors = [];
-      for (let i = 0; i < pos.count; i++) {
-        const s = (line.avenue ? pos.getZ(i) : pos.getX(i)) - line.start;
-        const side = Math.abs((line.avenue ? pos.getX(i) : pos.getZ(i)) - line.c);
-        const height = pos.getY(i) - railHeight(line, s);
-        const lampDistance = Math.abs(((((s - 2.5) % 20) + 20) % 20) - 10);
-        const pool = Math.exp(-(((10 - lampDistance) / 5) ** 2));
-        const grit = Math.sin(pos.getX(i) * 19.7 + pos.getZ(i) * 31.3 + height * 11.1);
-        const shade = 0.38 + 0.35 * pool + 0.04 * grit + 0.05 * Math.min(side / 3.5, 1);
-        const stain = index === 1 && height < 0.8 ? 0.7 : 1;
-        colors.push(shade * stain, shade * stain * 0.98, shade * stain * 0.94);
-      }
-      geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    }
     return geometries;
   }, [line, from, to]);
   useEffect(() => () => meshes.forEach((g) => g?.dispose()), [meshes]);
   useFrame(({ camera }) => {
-    const p = railPoint(line, (from + to) / 2, 1);
+    const p = railPoint(line, (from + to) / 2);
     if (ref.current)
       ref.current.visible =
         Math.hypot(camera.position.x - p.x, camera.position.z - p.z) <
@@ -195,68 +172,239 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
     </group>
   );
 }
-function Station({ line, s, name }: { line: RailLine; s: number; name: string }) {
-  const p = railStationLayout(line, s);
-  const root = useRef<THREE.Group>(null);
-  const texture = useMemo(() => {
-    const c = document.createElement("canvas");
-    c.width = 512;
-    c.height = 128;
-    const ctx = c.getContext("2d");
-    if (ctx) {
-      ctx.fillStyle = "#15282c";
-      ctx.fillRect(0, 0, 512, 128);
-      ctx.fillStyle = "#ffb020";
-      ctx.font = "bold 28px sans-serif";
-      ctx.fillText(`${line.id} · ${name}`, 15, 55, 480);
-      ctx.font = "22px sans-serif";
-      ctx.fillText(p.y < -0.2 ? "UNDERGROUND · RAIL" : "LIGHT RAIL", 15, 100);
+let tiles: THREE.CanvasTexture | null = null;
+/** Glazed wall tiles with grout lines, shared by every underground station. */
+function tileTexture() {
+  if (tiles) return tiles;
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#8f9692";
+    ctx.fillRect(0, 0, 256, 256);
+    for (let row = 0; row < 8; row++)
+      for (let col = 0; col < 4; col++) {
+        const tone = 226 + ((row * 7 + col * 13) % 5) * 4;
+        ctx.fillStyle = `rgb(${tone},${tone - 3},${tone - 12})`;
+        ctx.fillRect(col * 64 + (row % 2 ? 32 : 0) + 2, row * 32 + 2, 60, 28);
+        ctx.fillRect(col * 64 + (row % 2 ? 32 : 0) - 254, row * 32 + 2, 60, 28);
+      }
+  }
+  tiles = new THREE.CanvasTexture(c);
+  tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping;
+  tiles.colorSpace = THREE.SRGBColorSpace;
+  tiles.anisotropy = 8;
+  return tiles;
+}
+const STATION_CEILING = 5.9;
+let hall: (THREE.BufferGeometry | null)[] | null = null;
+/**
+ * The right-hand half of an underground station, in track space (+x left, +z ahead):
+ * side platform, tiled back wall, beamed ceiling, centre columns, lighting, benches and exit stairs.
+ * Buckets: 0 tiles, 1 pale concrete, 2 dark fittings, 3 tactile yellow, 4 lamps, 5 line band, 6 exit green.
+ */
+function stationHall() {
+  if (hall) return hall;
+  const parts: THREE.BufferGeometry[][] = Array.from({ length: 7 }, () => []);
+  const L = RAIL_STATION_HALF_LENGTH,
+    edge = -RAIL_PLATFORM_EDGE,
+    back = -5.2,
+    C = RAIL_OFFSET;
+  const box = (
+    m: number,
+    x0: number,
+    x1: number,
+    y0: number,
+    y1: number,
+    z0: number,
+    z1: number,
+  ) => {
+    const b = new THREE.BoxGeometry(Math.abs(x1 - x0), y1 - y0, z1 - z0);
+    b.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    parts[m]?.push(b);
+  };
+  // Platform with a darker edge face, tactile strip and white edge line.
+  box(1, back, edge, RAIL_BOARDING_HEIGHT - 0.12, RAIL_BOARDING_HEIGHT, -L, L);
+  box(2, back, edge - 0.02, -0.5, RAIL_BOARDING_HEIGHT - 0.12, -L, L);
+  box(3, edge - 0.75, edge - 0.3, RAIL_BOARDING_HEIGHT, RAIL_BOARDING_HEIGHT + 0.015, -L, L);
+  box(4, edge - 0.16, edge - 0.02, RAIL_BOARDING_HEIGHT, RAIL_BOARDING_HEIGHT + 0.012, -L, L);
+  // Tiled back wall with the line's colour band.
+  const wall = new THREE.PlaneGeometry(2 * L, STATION_CEILING - RAIL_BOARDING_HEIGHT);
+  const uv = wall.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 20, uv.getY(i) * 5);
+  wall.rotateY(Math.PI / 2);
+  wall.translate(back, (STATION_CEILING + RAIL_BOARDING_HEIGHT) / 2, 0);
+  parts[0]?.push(wall);
+  box(5, back, back + 0.03, 2.95, 3.3, -L, L);
+  box(5, back, back + 0.03, RAIL_BOARDING_HEIGHT, RAIL_BOARDING_HEIGHT + 0.25, -L, L);
+  // Ceiling slab with cross beams and two continuous light strips.
+  box(2, back - 0.3, C, STATION_CEILING, STATION_CEILING + 0.3, -L, L);
+  for (let z = -L + 2.5; z < L; z += 5)
+    box(2, back, C, STATION_CEILING - 0.35, STATION_CEILING, z - 0.2, z + 0.2);
+  box(4, edge - 1.1, edge - 0.8, STATION_CEILING - 0.45, STATION_CEILING - 0.38, -L + 1, L - 1);
+  box(4, back + 0.5, back + 0.75, STATION_CEILING - 0.45, STATION_CEILING - 0.38, -L + 1, L - 1);
+  // Half of each centre column; the opposite platform builds the other half.
+  for (let z = -L + 4; z < L; z += 8) {
+    box(1, C - 0.28, C, -0.1, STATION_CEILING, z - 0.28, z + 0.28);
+    box(5, C - 0.29, C, 1.2, 1.5, z - 0.29, z + 0.29);
+  }
+  // End walls close the wider hall around each tunnel mouth.
+  for (const z of [-L, L]) {
+    const z0 = Math.min(z, z - Math.sign(z) * 0.3),
+      z1 = Math.max(z, z - Math.sign(z) * 0.3);
+    box(1, back - 0.3, C - 3.6, -0.5, STATION_CEILING, z0, z1);
+    for (let k = 0; k < 16; k++) {
+      const x0 = -3.6 + (k * 3.6) / 16,
+        x1 = x0 + 3.6 / 16;
+      box(1, C + x0, C + x1, 3.15 + 2.55 * Math.sqrt(1 - (x0 / 3.6) ** 2), STATION_CEILING, z0, z1);
     }
-    return new THREE.CanvasTexture(c);
-  }, [line, name, p.y]);
+  }
+  // Benches along the wall.
+  for (const z of [-11, -3, 5]) {
+    box(
+      2,
+      back + 0.15,
+      back + 0.65,
+      RAIL_BOARDING_HEIGHT + 0.42,
+      RAIL_BOARDING_HEIGHT + 0.5,
+      z - 1.2,
+      z + 1.2,
+    );
+    for (const leg of [-1, 1])
+      box(
+        2,
+        back + 0.2,
+        back + 0.6,
+        RAIL_BOARDING_HEIGHT,
+        RAIL_BOARDING_HEIGHT + 0.42,
+        z + leg - 0.05,
+        z + leg + 0.05,
+      );
+  }
+  // Exit stairs climbing along the back wall, with a lit way-out sign.
+  for (let k = 0; k < 14; k++)
+    box(
+      1,
+      back,
+      back + 1.6,
+      RAIL_BOARDING_HEIGHT,
+      RAIL_BOARDING_HEIGHT + 0.19 * (k + 1),
+      11 + k * 0.32,
+      11.32 + k * 0.32,
+    );
+  box(2, back + 1.6, back + 1.68, RAIL_BOARDING_HEIGHT, RAIL_BOARDING_HEIGHT + 3.6, 11, 15.5);
+  box(2, back, back + 1.6, 3.9, STATION_CEILING, 15.4, 15.6);
+  box(6, back + 0.2, back + 1.4, 3.35, 3.75, 10.9, 10.96);
+  hall = parts.map((p) => {
+    const g = p.length ? mergeGeometries(p) : null;
+    p.forEach((b) => b.dispose());
+    return g;
+  });
+  return hall;
+}
+function nameTexture(line: RailLine, stop: RailStop) {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = stop.underground ? "#f4f1e6" : "#15282c";
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = LINE_COLOR[line.id] ?? "#2f8fb8";
+    ctx.fillRect(0, 0, 512, 14);
+    ctx.fillRect(0, 114, 512, 14);
+    ctx.beginPath();
+    ctx.arc(64, 64, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 44px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(line.id, 64, 80);
+    ctx.textAlign = "left";
+    ctx.fillStyle = stop.underground ? "#15282c" : "#ffb020";
+    ctx.font = "bold 30px sans-serif";
+    ctx.fillText(stop.name, 116, 74, 384);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const HALL_COLORS = ["#ffffff", "#c9c6bc", "#4c5559", "#f2c230", "#fff6e0", "", "#2fa866"];
+function Station({ line, stop }: { line: RailLine; stop: RailStop }) {
+  const p = railPoint(line, stop.s);
+  const root = useRef<THREE.Group>(null);
+  const texture = useMemo(() => nameTexture(line, stop), [line, stop]);
   useEffect(() => () => texture.dispose(), [texture]);
+  // Name boards face the track; one geometry so a station costs one draw for all of them.
+  const boards = useMemo(() => {
+    const planes = (stop.underground ? [-14, -5, 4, 9] : [-9]).map((z) => {
+      const g = new THREE.PlaneGeometry(3.4, 0.85);
+      g.rotateY(Math.PI / 2);
+      g.translate(
+        stop.underground ? -5.16 : -RAIL_PLATFORM_EDGE - 0.7,
+        stop.underground ? 2.3 : 2.75,
+        z,
+      );
+      return g;
+    });
+    const g = mergeGeometries(planes);
+    planes.forEach((b) => b.dispose());
+    return g;
+  }, [stop.underground]);
+  useEffect(() => () => boards?.dispose(), [boards]);
   useFrame(({ camera }) => {
     if (root.current)
       root.current.visible = Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 300;
   });
+  const edge = -RAIL_PLATFORM_EDGE;
   return (
-    <group
-      ref={root}
-      position={[p.x, p.y, p.z]}
-      rotation-y={line.avenue ? 0 : Math.PI / 2}
-      name="Rail station"
-    >
-      <group
-        position={[
-          line.avenue ? line.c - p.x : p.z - line.c,
-          0,
-          line.start + s - (line.avenue ? p.z : p.x),
-        ]}
-        name="Protected right-side boarding platform"
-      >
-        <mesh position={[0, RAIL_BOARDING_HEIGHT / 2, 0]}>
-          <boxGeometry args={[0.8, RAIL_BOARDING_HEIGHT, 26]} />
-          <meshStandardMaterial color="#a6a49b" />
-        </mesh>
-        <mesh position={[0, RAIL_BOARDING_HEIGHT + 0.01, 0]} name="Level boarding safety strip">
-          <boxGeometry args={[0.8, 0.02, 26]} />
-          <meshStandardMaterial color="#ffc44d" />
-        </mesh>
-        {[-12, 12].map((z) => (
-          <mesh key={z} position={[0, RAIL_BOARDING_HEIGHT + 0.45, z]}>
-            <boxGeometry args={[0.12, 0.9, 1.2]} />
-            <meshStandardMaterial color="#354b51" />
+    <group ref={root} position={[p.x, p.y, p.z]} rotation-y={p.heading} name="Rail station">
+      {stop.underground ? (
+        <group name="Underground station hall with right-side platform">
+          {stationHall().map(
+            (g, i) =>
+              g && (
+                <mesh key={i} geometry={g}>
+                  <meshBasicMaterial
+                    color={
+                      i === 5 ? (LINE_COLOR[line.id] ?? "#2f8fb8") : (HALL_COLORS[i] ?? "#fff")
+                    }
+                    {...(i === 0 ? { map: tileTexture() } : {})}
+                    toneMapped={i !== 4 && i !== 6}
+                  />
+                </mesh>
+              ),
+          )}
+        </group>
+      ) : (
+        <group name="Protected right-side boarding platform">
+          <mesh position={[edge - 0.4, RAIL_BOARDING_HEIGHT / 2, 0]}>
+            <boxGeometry args={[0.8, RAIL_BOARDING_HEIGHT, RAIL_STREET_PLATFORM]} />
+            <meshStandardMaterial color="#a6a49b" />
           </mesh>
-        ))}
-      </group>
-      <mesh position={[0, 2.3, 0]}>
-        <boxGeometry args={[0.1, 4.6, 0.1]} />
-        <meshStandardMaterial color="#354b51" />
-      </mesh>
-      <mesh position={[0, 3.9, 0]}>
-        <boxGeometry args={[0.12, 0.9, 4]} />
-        <meshStandardMaterial map={texture} />
-      </mesh>
+          <mesh
+            position={[edge - 0.4, RAIL_BOARDING_HEIGHT + 0.01, 0]}
+            name="Level boarding safety strip"
+          >
+            <boxGeometry args={[0.8, 0.02, RAIL_STREET_PLATFORM]} />
+            <meshStandardMaterial color="#ffc44d" />
+          </mesh>
+          {[-RAIL_STREET_PLATFORM / 2 + 0.6, -9, RAIL_STREET_PLATFORM / 2 - 0.6].map((z) => (
+            <mesh
+              key={z}
+              position={[edge - 0.7, RAIL_BOARDING_HEIGHT + (z === -9 ? 1.25 : 0.45), z]}
+            >
+              <boxGeometry args={[0.1, z === -9 ? 2.5 : 0.9, z === -9 ? 0.1 : 1.2]} />
+              <meshStandardMaterial color="#354b51" />
+            </mesh>
+          ))}
+        </group>
+      )}
+      {boards && (
+        <mesh geometry={boards} name="Station name boards">
+          <meshBasicMaterial map={texture} side={THREE.DoubleSide} />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -272,14 +420,17 @@ export function Railway() {
           {Array.from({ length: Math.ceil(l.length / 200) }, (_, i) => (
             <RailWires key={i} line={l} from={i * 200} to={Math.min(l.length, (i + 1) * 200)} />
           ))}
+          <RailCurveSpans line={l} />
           {l.stations.map((s, i) => (
-            <Station key={i} line={l} {...s} />
+            <Station key={i} line={l} stop={s} />
           ))}
         </group>
       ))}
-      {r.trains.map((_, i) => (
-        <TramModel key={i} index={i} />
-      ))}
+      <Suspense fallback={null}>
+        {r.trains.map((_, i) => (
+          <TramModel key={i} index={i} />
+        ))}
+      </Suspense>
     </>
   );
 }

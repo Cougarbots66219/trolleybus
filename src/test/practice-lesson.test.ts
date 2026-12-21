@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createGame, startShift, stepGame, actionDoors, actionDewire, actionRestring } from "@/game/sim/game";
+import {
+  createGame,
+  startShift,
+  stepGame,
+  actionDoors,
+  actionDewire,
+  actionRestring,
+} from "@/game/sim/game";
 import { placeOnWire, type BusInput } from "@/game/sim/bus";
 import { startPractice, stepPractice } from "@/game/sim/practice";
 import { trainingCue } from "@/game/sim/training";

@@ -264,37 +264,38 @@ describe("transit center calls", () => {
     expect(kinds).toEqual(["left", "left", "left", "left"]);
   });
   it("has lines 1 and 22 serve Market outbound and return, with connected guidance and boarding", () => {
-    for (const index of [0, 2]) for (const trip of [0, 1] as const) {
-      const g = createGame(index, trip);
-      g.traffic.cars = [];
-      g.streetLife.walkers = [];
-      startShift(g);
-      const st = g.stops.find(
-        (s) => s.trip === trip && s.transitCenter === "Market Transit Center",
-      );
-      if (!st) throw new Error("Missing outbound or return bay call");
-      g.activeStop = g.stops.indexOf(st);
-      expect(g.activeStop).toBeLessThanOrEqual(g.tripEnd);
-      st.waiting = 0;
-      g.request.will = false;
-      expect(stopNeeded(g)).toBe(true);
-      const line = g.lines[g.line];
-      const goal = line?.stopIndex.get(st.id);
-      if (!line || goal === undefined) throw new Error("Missing bay occurrence");
-      const previous = line.path[goal - 1];
-      if (previous === undefined) throw new Error("Missing bay approach");
-      placeOnWire(g.bus, g.net, previous, 0);
-      stepGame(g, { throttle: 0, brake: 0, steer: 0, handbrake: true }, 0.3);
-      expect(g.nav.path?.edges).toEqual([previous, st.edge]);
-      st.waiting = 2;
-      placeOnWire(g.bus, g.net, st.edge, st.s - 12);
-      g.bus.doorsOpen = true;
-      for (let t = 0; t < 8; t += 1 / 60)
-        stepGame(g, { throttle: 0, brake: 0, steer: 0, handbrake: true }, 1 / 60);
-      expect(g.service.state).toBe("done");
-      expect(g.passengers).toBe(2);
-      expect(g.crashes).toBe(0);
-    }
+    for (const index of [0, 2])
+      for (const trip of [0, 1] as const) {
+        const g = createGame(index, trip);
+        g.traffic.cars = [];
+        g.streetLife.walkers = [];
+        startShift(g);
+        const st = g.stops.find(
+          (s) => s.trip === trip && s.transitCenter === "Market Transit Center",
+        );
+        if (!st) throw new Error("Missing outbound or return bay call");
+        g.activeStop = g.stops.indexOf(st);
+        expect(g.activeStop).toBeLessThanOrEqual(g.tripEnd);
+        st.waiting = 0;
+        g.request.will = false;
+        expect(stopNeeded(g)).toBe(true);
+        const line = g.lines[g.line];
+        const goal = line?.stopIndex.get(st.id);
+        if (!line || goal === undefined) throw new Error("Missing bay occurrence");
+        const previous = line.path[goal - 1];
+        if (previous === undefined) throw new Error("Missing bay approach");
+        placeOnWire(g.bus, g.net, previous, 0);
+        stepGame(g, { throttle: 0, brake: 0, steer: 0, handbrake: true }, 0.3);
+        expect(g.nav.path?.edges).toEqual([previous, st.edge]);
+        st.waiting = 2;
+        placeOnWire(g.bus, g.net, st.edge, st.s - 12);
+        g.bus.doorsOpen = true;
+        for (let t = 0; t < 8; t += 1 / 60)
+          stepGame(g, { throttle: 0, brake: 0, steer: 0, handbrake: true }, 1 / 60);
+        expect(g.service.state).toBe("done");
+        expect(g.passengers).toBe(2);
+        expect(g.crashes).toBe(0);
+      }
   });
   it("always has every line call at its transit center bay, even with nobody waiting or asking", () => {
     for (const index of [0, 1, 2, 3]) {

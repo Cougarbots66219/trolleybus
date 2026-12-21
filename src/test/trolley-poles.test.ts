@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { type Bus, type BusInput, MAX_SWING, createBus, placeOnWire, restring, setSignal, stepBus } from "@/game/sim/bus";
+import {
+  type Bus,
+  type BusInput,
+  MAX_SWING,
+  createBus,
+  placeOnWire,
+  restring,
+  setSignal,
+  stepBus,
+} from "@/game/sim/bus";
 import { buildWireNetwork } from "@/game/sim/game";
 import { type Network, pointAt } from "@/game/sim/network";
 
@@ -9,7 +18,13 @@ const DT = 1 / 60;
 const idle: BusInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
 function startOnLane(nearSwitch = false): Bus {
-  const lane = net.edges.find((e) => e.kind === "lane" && e.heading === 1 && e.len > 100 && (net.nodes[e.to]?.out.length ?? 0) === 3);
+  const lane = net.edges.find(
+    (e) =>
+      e.kind === "lane" &&
+      e.heading === 1 &&
+      e.len > 100 &&
+      (net.nodes[e.to]?.out.length ?? 0) === 3,
+  );
   if (!lane) throw new Error("no lane with a three-way switch");
   const b = createBus(0, 0, 0);
   // Wired roads are farther apart now; switch tests must start near the junction.
@@ -32,7 +47,17 @@ function drive(b: Bus, n: Network, seconds: number, speed: number, follow: boole
       const dh = Math.atan2(Math.sin(want - b.heading), Math.cos(want - b.heading));
       steer = Math.max(-1, Math.min(1, -dh * 2 + steer));
     }
-    stepBus(b, n, { throttle: b.v < speed ? 1 : 0, brake: b.v > speed + 0.5 ? 0.5 : 0, steer, handbrake: false }, DT);
+    stepBus(
+      b,
+      n,
+      {
+        throttle: b.v < speed ? 1 : 0,
+        brake: b.v > speed + 0.5 ? 0.5 : 0,
+        steer,
+        handbrake: false,
+      },
+      DT,
+    );
   }
 }
 
@@ -48,8 +73,10 @@ describe("trolley poles", () => {
   it("swing sideways to stay on the wire when the bus moves over in its lane", () => {
     const b = startOnLane();
     drive(b, net, 3, 6, false);
-    for (let t = 0; t < 1.2; t += DT) stepBus(b, net, { throttle: 0.3, brake: 0, steer: 0.5, handbrake: false }, DT);
-    for (let t = 0; t < 1.2; t += DT) stepBus(b, net, { throttle: 0.3, brake: 0, steer: -0.5, handbrake: false }, DT);
+    for (let t = 0; t < 1.2; t += DT)
+      stepBus(b, net, { throttle: 0.3, brake: 0, steer: 0.5, handbrake: false }, DT);
+    for (let t = 0; t < 1.2; t += DT)
+      stepBus(b, net, { throttle: 0.3, brake: 0, steer: -0.5, handbrake: false }, DT);
     expect(b.pole.state).toBe("wire");
     expect(Math.abs(b.pole.swing)).toBeGreaterThan(0.1);
     expect(Math.abs(b.pole.swing)).toBeLessThan(MAX_SWING);
@@ -58,7 +85,8 @@ describe("trolley poles", () => {
   it("dewire when the bus turns away from the wires", () => {
     const b = startOnLane();
     drive(b, net, 3, 6, false);
-    for (let t = 0; t < 12 && b.pole.state === "wire"; t += DT) stepBus(b, net, { throttle: 0.6, brake: 0, steer: -1, handbrake: false }, DT);
+    for (let t = 0; t < 12 && b.pole.state === "wire"; t += DT)
+      stepBus(b, net, { throttle: 0.6, brake: 0, steer: -1, handbrake: false }, DT);
     expect(b.pole.state).toBe("flying");
     expect(b.pole.cause === "swing" || b.pole.cause === "lost").toBe(true);
     expect(b.power).not.toBe("wire");
@@ -87,7 +115,9 @@ describe("trolley poles", () => {
     const b = startOnLane(true);
     setSignal(b, -1);
     drive(b, net, 60, 10.5, true);
-    expect(b.pole.cause === "curve" || b.pole.cause === "swing" || b.pole.cause === "lost").toBe(true);
+    expect(b.pole.cause === "curve" || b.pole.cause === "swing" || b.pole.cause === "lost").toBe(
+      true,
+    );
     expect(b.pole.state).not.toBe("wire");
   });
 
@@ -95,7 +125,8 @@ describe("trolley poles", () => {
     const b = startOnLane();
     drive(b, net, 3, 6, false);
     // knock the poles off by reversing the state directly through a hard swerve
-    for (let t = 0; t < 12 && b.pole.state === "wire"; t += DT) stepBus(b, net, { throttle: 0.6, brake: 0, steer: -1, handbrake: false }, DT);
+    for (let t = 0; t < 12 && b.pole.state === "wire"; t += DT)
+      stepBus(b, net, { throttle: 0.6, brake: 0, steer: -1, handbrake: false }, DT);
     for (let t = 0; t < 8; t += DT) stepBus(b, net, { ...idle, brake: 1 }, DT);
     expect(b.pole.state).toBe("retrieved");
     // far from any wire: refuse

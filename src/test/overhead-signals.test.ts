@@ -29,14 +29,17 @@ describe("overhead signal fixtures", () => {
     const a = NAMED_AVENUES.find((r) => r.w >= 24)!;
     const st = NAMED_STREETS.find((r) => r.w >= 24)!;
     const offset = signalOffset(a.c, st.c);
-    for (const axis of [true, false]) for (const left of [true, false]) {
-      const greenAt = (axis ? 0 : VEHICLE_HALF) + (left ? 0 : SIGNAL_WINDOWS.green[0]);
-      for (let before = 15; before > 0; before -= 0.25)
-        for (const direction of [true, false]) for (const turn of [true, false])
-          expect(movementState(SIGNAL_CYCLE + greenAt - before - offset,
-            a.c, st.c, direction, turn)).toBe(RED);
-      expect(movementState(SIGNAL_CYCLE + greenAt - offset, a.c, st.c, axis, left)).toBe(GREEN);
-    }
+    for (const axis of [true, false])
+      for (const left of [true, false]) {
+        const greenAt = (axis ? 0 : VEHICLE_HALF) + (left ? 0 : SIGNAL_WINDOWS.green[0]);
+        for (let before = 15; before > 0; before -= 0.25)
+          for (const direction of [true, false])
+            for (const turn of [true, false])
+              expect(
+                movementState(SIGNAL_CYCLE + greenAt - before - offset, a.c, st.c, direction, turn),
+              ).toBe(RED);
+        expect(movementState(SIGNAL_CYCLE + greenAt - offset, a.c, st.c, axis, left)).toBe(GREEN);
+      }
   });
 
   it("raises through and left-turn housings above the trolley wires and span cables", () => {

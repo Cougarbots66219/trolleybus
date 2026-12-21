@@ -99,7 +99,13 @@ export function Atmosphere() {
 
   const lampGlow = useMemo(() => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(LAMPS.flatMap((l) => [l.x, l.y - 0.1, l.z]), 3));
+    g.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(
+        LAMPS.flatMap((l) => [l.x, l.y - 0.1, l.z]),
+        3,
+      ),
+    );
     return g;
   }, []);
 
@@ -123,8 +129,18 @@ export function Atmosphere() {
   return (
     <>
       <color attach="background" args={[overcast ? fogColor : look.sky]} />
-      {!overcast && <Sky distance={4000} sunPosition={look.sun} turbidity={time === "sunset" ? 9 : 4} rayleigh={time === "sunset" ? 3 : 1.2} mieCoefficient={0.006} />}
-      {time === "night" && weather === "clear" && <Stars radius={600} depth={80} count={2500} factor={6} fade speed={0} />}
+      {!overcast && (
+        <Sky
+          distance={4000}
+          sunPosition={look.sun}
+          turbidity={time === "sunset" ? 9 : 4}
+          rayleigh={time === "sunset" ? 3 : 1.2}
+          mieCoefficient={0.006}
+        />
+      )}
+      {time === "night" && weather === "clear" && (
+        <Stars radius={600} depth={80} count={2500} factor={6} fade speed={0} />
+      )}
       <hemisphereLight args={[look.hemiSky, look.hemiGround, look.hemiPower]} />
       <directionalLight
         ref={sun}
@@ -143,18 +159,58 @@ export function Atmosphere() {
       />
       {time !== "day" && (
         <>
-          <pointLight ref={street} color="#ffc98a" intensity={time === "night" ? 900 : 250} distance={75} decay={1.7} />
+          <pointLight
+            ref={street}
+            color="#ffc98a"
+            intensity={time === "night" ? 900 : 250}
+            distance={75}
+            decay={1.7}
+          />
           <points geometry={lampGlow} frustumCulled={false}>
-            <pointsMaterial map={glowMap} color="#ffd9a0" size={time === "night" ? 3.4 : 1.8} sizeAttenuation transparent opacity={0.95} depthWrite={false} blending={THREE.AdditiveBlending} fog={false} />
+            <pointsMaterial
+              map={glowMap}
+              color="#ffd9a0"
+              size={time === "night" ? 3.4 : 1.8}
+              sizeAttenuation
+              transparent
+              opacity={0.95}
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              fog={false}
+            />
           </points>
         </>
       )}
       <Environment resolution={64} frames={1}>
         <color attach="background" args={["#8fa6bd"]} />
-        <Lightformer intensity={3} color="#ffffff" position={[0, 8, 0]} rotation-x={Math.PI / 2} scale={[30, 30, 1]} />
-        <Lightformer intensity={1.2} color="#cfe0ff" position={[-10, 2, 0]} rotation-y={Math.PI / 2} scale={[30, 6, 1]} />
-        <Lightformer intensity={1.2} color="#ffe6c8" position={[10, 2, 0]} rotation-y={-Math.PI / 2} scale={[30, 6, 1]} />
-        <Lightformer intensity={0.6} color="#5b5750" position={[0, -6, 0]} rotation-x={-Math.PI / 2} scale={[30, 30, 1]} />
+        <Lightformer
+          intensity={3}
+          color="#ffffff"
+          position={[0, 8, 0]}
+          rotation-x={Math.PI / 2}
+          scale={[30, 30, 1]}
+        />
+        <Lightformer
+          intensity={1.2}
+          color="#cfe0ff"
+          position={[-10, 2, 0]}
+          rotation-y={Math.PI / 2}
+          scale={[30, 6, 1]}
+        />
+        <Lightformer
+          intensity={1.2}
+          color="#ffe6c8"
+          position={[10, 2, 0]}
+          rotation-y={-Math.PI / 2}
+          scale={[30, 6, 1]}
+        />
+        <Lightformer
+          intensity={0.6}
+          color="#5b5750"
+          position={[0, -6, 0]}
+          rotation-x={-Math.PI / 2}
+          scale={[30, 30, 1]}
+        />
       </Environment>
     </>
   );

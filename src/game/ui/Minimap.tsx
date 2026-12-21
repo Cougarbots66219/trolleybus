@@ -80,29 +80,34 @@ export function Minimap({ tram = false }: { tram?: boolean }) {
         ctx.strokeStyle = l.id === "J" ? "#70adca" : "#b18dd0";
         ctx.lineWidth = selected ? 3 : 1.5;
         ctx.beginPath();
-        for (let s = 0; s <= l.length; s += 20) {
-          const p = railPoint(l, s, 1);
+        for (let s = 0; s <= l.length; s += 10) {
+          const p = railPoint(l, s);
           if (s === 0) ctx.moveTo(X(p.x), Z(p.z));
           else ctx.lineTo(X(p.x), Z(p.z));
         }
+        ctx.closePath();
         ctx.stroke();
         if (tram) {
-          // The dashed overlay uses the same portal limits as the tunnel scene.
+          // The dashed overlay follows the same track heights as the tunnel scene.
           ctx.strokeStyle = col("--primary");
           ctx.lineWidth = selected ? 3 : 2;
           ctx.setLineDash([4, 3]);
           ctx.beginPath();
-          for (let k = 0; k <= 80; k++) {
-            const p = railPoint(l, l.length * (0.3 + (0.4 * k) / 80), 1);
-            if (k === 0) ctx.moveTo(X(p.x), Z(p.z));
-            else ctx.lineTo(X(p.x), Z(p.z));
+          let under = false;
+          for (let s = 0; s <= l.length; s += 10) {
+            const p = railPoint(l, s);
+            if (p.y < -0.2) {
+              if (under) ctx.lineTo(X(p.x), Z(p.z));
+              else ctx.moveTo(X(p.x), Z(p.z));
+            }
+            under = p.y < -0.2;
           }
           ctx.stroke();
           ctx.setLineDash([]);
           for (let k = 0; k < l.stations.length; k++) {
             const station = l.stations[k];
             if (!station) continue;
-            const p = railPoint(l, station.s, train?.dir ?? 1);
+            const p = railPoint(l, station.s);
             const active = selected && k === train?.next;
             ctx.fillStyle = active ? col("--primary") : col("--foreground");
             ctx.beginPath();
@@ -119,7 +124,7 @@ export function Minimap({ tram = false }: { tram?: boolean }) {
       const b = g.bus;
       const train = g.rail.trains[g.rail.player ?? -1];
       const line = train && g.rail.lines[train.line];
-      const p = tram && train && line ? railPoint(line, train.s, train.dir) : b;
+      const p = tram && train && line ? railPoint(line, train.s) : b;
       const fx = Math.sin(p.heading);
       const fz = Math.cos(p.heading);
       ctx.save();

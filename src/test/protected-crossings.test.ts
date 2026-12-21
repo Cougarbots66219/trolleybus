@@ -1,3 +1,5 @@
+import { createRail, railPoint } from "@/game/sim/rail";
+import { onRailRoute } from "@/game/sim/rail-plan";
 import { describe, expect, it } from "vitest";
 import {
   CLEAR_TIME,
@@ -40,6 +42,25 @@ describe("protected turns and citywide crossings", () => {
     expect(movementState(LEFT_TIME + CLEAR_TIME + 1 - offset, av.c, st.c, true, true)).not.toBe(
       GREEN,
     );
+  });
+  it("has no protected left turns at any crossing on the tram routes, but keeps them elsewhere", () => {
+    const wideA = AVENUES.filter((a) => a.w >= 24),
+      wideS = STREETS.filter((s) => s.w >= 24);
+    let onRoute = 0,
+      elsewhere = 0;
+    for (const l of createRail().lines)
+      for (let s = 0; s < l.length; s += 2) {
+        const p = railPoint(l, s);
+        const a = wideA.find((r) => Math.abs(r.c - p.x) < r.w / 2),
+          c = wideS.find((r) => Math.abs(r.c - p.z) < r.w / 2);
+        if (!a || !c) continue;
+        onRoute++;
+        expect(protectedAt(a.c, c.c)).toBe(false);
+        expect(onRailRoute(a.c, c.c)).toBe(true);
+      }
+    for (const a of wideA) for (const c of wideS) if (protectedAt(a.c, c.c)) elsewhere++;
+    expect(onRoute).toBeGreaterThan(100);
+    expect(elsewhere).toBeGreaterThan(40);
   });
   it("keeps straight traffic and pedestrians red during a protected left turn", () => {
     const off = signalOffset(av.c, st.c);

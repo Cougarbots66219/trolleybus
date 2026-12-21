@@ -1,28 +1,58 @@
 // Shared track, station and train rules; no rendering dependencies.
+// Each line is one closed circuit: out along a road, round a block at the far end,
+// back beside the outbound track and round another block at the near end.
 import type { BusInput } from "./bus";
-import { AVENUES, STREETS, BOUNDS, type Box } from "./world";
-import { NAMED_AVENUES, NAMED_STREETS, crossStreets } from "./streets";
+import { AVENUES, STREETS, type Box } from "./world";
+import { crossStreets } from "./streets";
+import { railCorners, railRoad } from "./rail-plan";
 import { GREEN, lightAhead, requestTransitPriority, type TransitPriority } from "./signals";
 
+interface Piece {
+  s0: number;
+  len: number;
+  x: number;
+  z: number;
+  h: number;
+  /** Heading change per metre; 0 on straights. */
+  k: number;
+}
+interface Tunnel {
+  /** True when the tunnelled road runs along x. */
+  alongX: boolean;
+  c: number;
+  a: number;
+  b: number;
+  slopeA: number;
+  slopeB: number;
+  depth: number;
+}
+export interface RailStop {
+  s: number;
+  name: string;
+  underground: boolean;
+  /** The stop on a turning loop where a trip ends. */
+  terminal: boolean;
+}
 export interface RailLine {
   id: string;
   name: string;
-  avenue: boolean;
-  c: number;
-  start: number;
+  /** Length of the whole circuit. */
   length: number;
-  stations: { s: number; name: string }[];
+  pieces: Piece[];
+  tunnel: Tunnel;
+  stations: RailStop[];
 }
 export interface Train {
   line: number;
   s: number;
-  dir: 1 | -1;
   v: number;
   gear: -1 | 0 | 1;
   next: number;
   doors: boolean;
   dwell: number;
   served: number;
+  /** Stops in the player's trip; automatic trams circulate without end. */
+  goal: number;
   complete: boolean;
 }
 export interface Rail {
@@ -30,158 +60,455 @@ export interface Rail {
   trains: Train[];
   player: number | null;
 }
-export const TRAIN_LENGTH = 18;
-export const TRAM_SECTIONS = 5;
-export const RAIL_CONTACT_HEIGHT = 4.66;
-export const RAIL_BOARDING_HEIGHT = 0.73;
-/** Close the trench only once the full tunnel roof fits below the street. */
-export function railTunnelEnclosed(l: RailLine, s: number) {
-  return railHeight(l, s) + 5.95 < -0.05;
-}
+/**
+ * Measured from the prepared CAF Urbos model: each body's centre along the tram (ahead is positive)
+ * and its length joint to joint, in metres. Change these only together with the model.
+ */
+export const TRAM_SECTION_SPANS: readonly (readonly [number, number])[] = [
+  [-13.364, 11.439],
+  [-5.092, 5.104],
+  [-0.01, 5.061],
+  [5.073, 5.104],
+  [13.354, 11.459],
+];
+export const TRAM_SECTIONS = TRAM_SECTION_SPANS.length;
+export const TRAIN_LENGTH = 38.17;
+/** Wheel treads sit on the rail head; the model's origin is this far above the track height. */
+export const TRAM_BODY_LIFT = 0.147;
+/** Raised pantograph head of the model (4.55 m) plus the lift and the wire's own radius. */
+export const RAIL_CONTACT_HEIGHT = 4.74;
+/** Door sills of the low-floor model: 0.31 m above its wheels. */
+export const RAIL_BOARDING_HEIGHT = 0.45;
+/** Street platforms are as long as the tram. */
+export const RAIL_STREET_PLATFORM = 40;
+export const RAIL_SURFACE = 0.12;
+/** Each track sits this far to the right of its road's centre line. */
 export const RAIL_OFFSET = 1.85;
-/** Gap kept between a median wire mast and the kerb line of a crossing street. */
-export const RAIL_MAST_CLEARANCE = 2;
 export const RAIL_ACCEL = 1.1;
 export const RAIL_BRAKE = 1.8;
-export function createRail(): Rail {
-  const streets = NAMED_STREETS.filter((r) => r.w >= 24);
-  const avenues = NAMED_AVENUES.filter((r) => r.w >= 24);
-  const lines = [false, true].map((avenue, i): RailLine => {
-    const road = avenue ? avenues[5] : streets[4];
-    const start = (avenue ? BOUNDS.minZ : BOUNDS.minX) + 90;
-    const length = (avenue ? BOUNDS.maxZ : BOUNDS.maxX) - 90 - start;
-    const c = road?.c ?? 0;
-    const n = Math.max(4, Math.floor(length / 430));
-    const line = {
-      id: i === 0 ? "J" : "K",
-      name: `${road?.name ?? "City"} Rail`,
-      avenue,
-      c,
-      start,
-      length,
-      stations: [],
-    } as RailLine;
-    line.stations = Array.from({ length: n + 1 }, (_, k) => {
-      let s = 30 + (k * (length - 60)) / n;
-      if (railHeight(line, s) >= -0.2) {
-        for (const crossing of avenue ? STREETS : AVENUES) {
-          const clearance = crossing.w / 2 + 16;
-          const along = start + s;
-          if (Math.abs(along - crossing.c) < clearance)
-            s = crossing.c + (along < crossing.c ? -clearance : clearance) - start;
-        }
-      }
-      const p = railPoint(line, s, 1);
-      return { s, name: crossStreets(p.x, p.z, avenue) };
+export const RAIL_CURVE_RADIUS = 18;
+export const RAIL_CURVE_SPEED = 6;
+/**
+ * Masts stand on the concrete median, which (measured in the city model) starts 4 to 12 m behind
+ * each crossing street's kerb line: keep further back than that.
+ */
+export const RAIL_MAST_CLEARANCE = 14;
+/** Platform edge and back, measured to the right of the track centre. */
+export const RAIL_PLATFORM_EDGE = 1.45;
+export const RAIL_STATION_HALF_LENGTH = 22;
+/** Inside height of the tunnel roof above the rail, plus its shell. */
+const ROOF = 5.95;
+/** Drop that puts the whole roof below the street. */
+const ENCLOSED_DROP = ROOF + RAIL_SURFACE + 0.1;
+
+const mod = (v: number, n: number) => ((v % n) + n) % n;
+const wrap = (v: number, n: number) => mod(v + n / 2, n) - n / 2;
+/** A closed track through the corners, each rounded to the curve radius. */
+function circuit(corners: [number, number][]): { pieces: Piece[]; length: number } {
+  const n = corners.length,
+    R = RAIL_CURVE_RADIUS,
+    pieces: Piece[] = [];
+  let s0 = 0;
+  const leg = (i: number) => {
+    const a = corners[mod(i, n)]!,
+      b = corners[mod(i + 1, n)]!,
+      len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return { a, len, dx: (b[0] - a[0]) / len, dz: (b[1] - a[1]) / len };
+  };
+  for (let i = 0; i < n; i++) {
+    const g = leg(i),
+      next = leg(i + 1),
+      h = Math.atan2(g.dx, g.dz);
+    pieces.push({ s0, len: g.len - 2 * R, x: g.a[0] + g.dx * R, z: g.a[1] + g.dz * R, h, k: 0 });
+    s0 += g.len - 2 * R;
+    const turn = wrap(Math.atan2(next.dx, next.dz) - h, Math.PI * 2),
+      len = Math.abs(turn) * R;
+    pieces.push({
+      s0,
+      len,
+      x: g.a[0] + g.dx * (g.len - R),
+      z: g.a[1] + g.dz * (g.len - R),
+      h,
+      k: turn / len,
     });
+    s0 += len;
+  }
+  return { pieces, length: s0 };
+}
+function pieceAt(l: RailLine, s: number) {
+  const at = mod(s, l.length);
+  let p = l.pieces[0]!;
+  for (const q of l.pieces) {
+    if (q.s0 > at) break;
+    p = q;
+  }
+  return { p, t: at - p.s0 };
+}
+function flat(l: RailLine, s: number) {
+  const { p, t } = pieceAt(l, s);
+  if (!p.k) return { x: p.x + Math.sin(p.h) * t, z: p.z + Math.cos(p.h) * t, heading: p.h };
+  const h = p.h + p.k * t;
+  return {
+    x: p.x - (Math.cos(h) - Math.cos(p.h)) / p.k,
+    z: p.z + (Math.sin(h) - Math.sin(p.h)) / p.k,
+    heading: h,
+  };
+}
+function heightAt(l: RailLine, x: number, z: number) {
+  const t = l.tunnel,
+    along = t.alongX ? x : z;
+  if (Math.abs((t.alongX ? z : x) - t.c) > 3 || along <= t.a || along >= t.b) return RAIL_SURFACE;
+  return RAIL_SURFACE - Math.min(t.depth, (along - t.a) * t.slopeA, (t.b - along) * t.slopeB);
+}
+export function railHeight(l: RailLine, s: number): number {
+  const p = flat(l, s);
+  return heightAt(l, p.x, p.z);
+}
+export function railPoint(l: RailLine, s: number) {
+  const p = flat(l, s);
+  return { ...p, y: heightAt(l, p.x, p.z) };
+}
+/** A point beside the track: `right` metres to the right of travel, `up` above the rail. */
+export function railOffset(l: RailLine, s: number, right: number, up = 0) {
+  const p = railPoint(l, s);
+  return {
+    x: p.x - Math.cos(p.heading) * right,
+    y: p.y + up,
+    z: p.z + Math.sin(p.heading) * right,
+    heading: p.heading,
+  };
+}
+export function railContactPoint(l: RailLine, s: number) {
+  const p = railPoint(l, s);
+  return { ...p, y: p.y + RAIL_CONTACT_HEIGHT };
+}
+/** Heading change per metre at this spot; 0 on straight track. */
+export const railCurve = (l: RailLine, s: number) => pieceAt(l, s).p.k;
+/** The underground station whose platform reaches this spot, if any. */
+export function railStationAt(l: RailLine, s: number) {
+  return l.stations.find(
+    (st) => st.underground && Math.abs(wrap(st.s - s, l.length)) < RAIL_STATION_HALF_LENGTH,
+  );
+}
+export const railUnderground = (l: RailLine, s: number) => railHeight(l, s) < -0.2;
+/** Close the trench only once the full tunnel roof fits below the street. */
+export function railTunnelEnclosed(l: RailLine, s: number) {
+  return railHeight(l, s) + ROOF < -0.05;
+}
+/** Track that is neither climbing nor curving, so a platform can sit beside it. */
+function levelAndStraight(l: RailLine, s: number, half: number) {
+  const y = railHeight(l, s);
+  for (let d = -half; d <= half; d += 2) {
+    if (Math.abs(railHeight(l, s + d) - y) > 1e-6) return false;
+    if (pieceAt(l, s + d).p.k) return false;
+  }
+  return true;
+}
+/** True where a wide or narrow street crosses this spot. */
+export function inCrossing(x: number, z: number, margin = 0) {
+  return (
+    AVENUES.some((r) => Math.abs(x - r.c) < r.w / 2 + margin) &&
+    STREETS.some((r) => Math.abs(z - r.c) < r.w / 2 + margin)
+  );
+}
+function crossingNear(l: RailLine, s: number, half: number, margin: number) {
+  for (let d = -half; d <= half; d += 2) {
+    const p = flat(l, s + d);
+    if (inCrossing(p.x, p.z, margin)) return true;
+  }
+  return false;
+}
+/** The nearest spot along the track that satisfies `ok`. */
+function shift(s: number, ok: (s: number) => boolean, reach = 140) {
+  for (let d = 0; d <= reach; d += 2) {
+    if (ok(s + d)) return s + d;
+    if (ok(s - d)) return s - d;
+  }
+  return s;
+}
+function trackS(l: RailLine, x: number, z: number, heading: number) {
+  for (const p of l.pieces) {
+    if (p.k || Math.abs(wrap(p.h - heading, Math.PI * 2)) > 0.01) continue;
+    const t = (x - p.x) * Math.sin(p.h) + (z - p.z) * Math.cos(p.h);
+    const side = (x - p.x) * Math.cos(p.h) - (z - p.z) * Math.sin(p.h);
+    if (t >= 0 && t <= p.len && Math.abs(side) < 0.01) return p.s0 + t;
+  }
+  throw new Error("Rail stop is off the track");
+}
+/** The ramp opens just past one crossing street and is roofed before the next one. */
+function tunnel(alongX: boolean, c: number, depth: number, from: string, to: string): Tunnel {
+  const roads = alongX ? AVENUES : STREETS,
+    first = railRoad(alongX, from),
+    last = railRoad(alongX, to),
+    a = first.c + first.w / 2 + 3,
+    b = last.c - last.w / 2 - 3;
+  const after = Math.min(...roads.filter((r) => r.c > first.c + 1).map((r) => r.c - r.w / 2));
+  const before = Math.max(...roads.filter((r) => r.c < last.c - 1).map((r) => r.c + r.w / 2));
+  return {
+    alongX,
+    c,
+    a,
+    b,
+    depth,
+    slopeA: ENCLOSED_DROP / (after - 3 - a),
+    slopeB: ENCLOSED_DROP / (b - before - 3),
+  };
+}
+export function createRail(): Rail {
+  const A = (name: string) => railRoad(true, name).c,
+    S = (name: string) => railRoad(false, name).c,
+    o = RAIL_OFFSET;
+  /** Each track keeps right of its road's centre line, so a corner shifts right of both its legs. */
+  const corners = (id: "J" | "K") => {
+    const c = railCorners(id),
+      n = c.length;
+    return c.map(([x, z], i): [number, number] => {
+      const unit = (p: [number, number], q: [number, number]) => {
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        return [(q[0] - p[0]) / len, (q[1] - p[1]) / len] as const;
+      };
+      const before = unit(c[(i + n - 1) % n]!, [x, z]),
+        after = unit([x, z], c[(i + 1) % n]!);
+      return [x + (-before[1] - after[1]) * o, z + (before[0] + after[0]) * o];
+    });
+  };
+  const plans = [
+    {
+      id: "J",
+      name: "Union St Rail",
+      corners: corners("J"),
+      tunnel: tunnel(true, S("Union St"), 10, "Park Av", "Bowery"),
+      // Paired stops on the double track, then one on each turning loop.
+      double: [{ from: [A("Lexington Av"), S("Union St")], to: [A("Hudson Av"), S("Union St")] }],
+      loops: [
+        [A("Mercer Av") + o, (S("Union St") + S("Grand St")) / 2, Math.PI],
+        [A("Broadway") - o, (S("Union St") + S("Liberty St")) / 2, 0],
+      ],
+    },
+    {
+      id: "K",
+      name: "Columbus Av Rail",
+      corners: corners("K"),
+      tunnel: tunnel(false, A("Columbus Av"), 16, "Market St", "Harbor St"),
+      double: [
+        { from: [A("Columbus Av"), S("Houston St")], to: [A("Columbus Av"), S("Bleecker St")] },
+        { from: [A("Columbus Av"), S("Bleecker St")], to: [A("Varick Av"), S("Bleecker St")] },
+      ],
+      loops: [
+        [A("Delancey Av") + o, (S("Bleecker St") + S("Fulton St")) / 2, Math.PI],
+        [(A("Columbus Av") + A("Amsterdam Av")) / 2, S("Canal St") - o, -Math.PI / 2],
+      ],
+    },
+  ];
+  const lines = plans.map((plan): RailLine => {
+    const line: RailLine = {
+      id: plan.id,
+      name: plan.name,
+      ...circuit(plan.corners),
+      tunnel: plan.tunnel,
+      stations: [],
+    };
+    const place = (x: number, z: number, heading: number, terminal: boolean, fixed = false) => {
+      const half = RAIL_STATION_HALF_LENGTH;
+      const on = trackS(line, x, z, heading);
+      const s = fixed
+        ? on
+        : shift(
+            on,
+            (at) =>
+              levelAndStraight(line, at, half + 4) &&
+              (railUnderground(line, at) ||
+                !crossingNear(line, at, RAIL_STREET_PLATFORM / 2 + 1, 2)),
+          );
+      const p = flat(line, s);
+      line.stations.push({
+        s: mod(s, line.length),
+        name: crossStreets(p.x, p.z, Math.abs(Math.cos(p.heading)) > 0.5),
+        underground: railUnderground(line, s),
+        terminal,
+      });
+      return p;
+    };
+    for (const d of plan.double) {
+      const [x0 = 0, z0 = 0] = d.from,
+        [x1 = 0, z1 = 0] = d.to,
+        len = Math.hypot(x1 - x0, z1 - z0),
+        ux = (x1 - x0) / len,
+        uz = (z1 - z0) / len,
+        h = Math.atan2(ux, uz),
+        n = Math.max(1, Math.round(len / 450));
+      for (let k = 0; k < n; k++) {
+        const at = ((k + 0.5) * len) / n,
+          x = x0 + ux * at,
+          z = z0 + uz * at;
+        // Outbound keeps right of the centre line; inbound is its mirror.
+        const out = place(x - Math.cos(h) * o, z + Math.sin(h) * o, h, false);
+        // The inbound platform faces the outbound one across both tracks.
+        place(out.x + Math.cos(h) * 2 * o, out.z - Math.sin(h) * 2 * o, h + Math.PI, false, true);
+      }
+    }
+    for (const [x = 0, z = 0, h = 0] of plan.loops) place(x, z, h, true);
+    line.stations.sort((a, b) => a.s - b.s);
     return line;
   });
-  const trains = lines.flatMap((l, line) =>
-    ([1, -1] as const).map((dir) => newTrain(l, line, dir)),
-  );
+  const trains = lines.flatMap((l, line) => {
+    const far = l.stations.findIndex((s) => s.terminal);
+    return [newTrain(l, line, 0, Infinity), newTrain(l, line, far + 1, Infinity)];
+  });
   return { lines, trains, player: null };
 }
-function newTrain(l: RailLine, line: number, dir: 1 | -1): Train {
-  const next = dir === 1 ? 1 : l.stations.length - 2;
+/** Stops from `from` up to and including the next turning-loop stop. */
+function stopsToTerminal(l: RailLine, from: number) {
+  const n = l.stations.length;
+  for (let k = 0; k < n; k++) if (l.stations[mod(from + k, n)]?.terminal) return k + 1;
+  return n;
+}
+function newTrain(l: RailLine, line: number, start: number, goal: number): Train {
+  const n = l.stations.length;
   return {
     line,
-    s: l.stations[dir === 1 ? 0 : l.stations.length - 1]?.s ?? 30,
-    dir,
+    s: l.stations[mod(start, n)]?.s ?? 0,
     v: 0,
     gear: 1,
-    next,
+    next: mod(start + 1, n),
     doors: false,
     dwell: 0,
     served: 0,
+    goal,
     complete: false,
   };
 }
-export function railHeight(l: RailLine, s: number): number {
-  const a = l.length * 0.3,
-    b = l.length * 0.7,
-    ramp = 190;
-  if (s < a || s > b) return 0.12;
-  return 0.12 - (l.avenue ? 16 : 10) * Math.min(1, (s - a) / ramp, (b - s) / ramp);
+/** The turning-loop stop this tram is heading for. */
+export function railDestination(l: RailLine, t: Train) {
+  const n = l.stations.length;
+  return l.stations[mod(t.next + stopsToTerminal(l, t.next) - 1, n)]?.name ?? "Terminal";
 }
-export function railPoint(l: RailLine, s: number, dir: 1 | -1) {
-  const along = l.start + s;
-  return {
-    x: l.avenue ? l.c - dir * RAIL_OFFSET : along,
-    z: l.avenue ? along : l.c + dir * RAIL_OFFSET,
-    y: railHeight(l, s),
-    heading: l.avenue ? (dir === 1 ? 0 : Math.PI) : (dir * Math.PI) / 2,
-  };
-}
-export function railContactPoint(l: RailLine, s: number, dir: 1 | -1) {
-  const p = railPoint(l, s, dir);
-  return { ...p, y: p.y + RAIL_CONTACT_HEIGHT };
-}
-/** Where the wire supports stand: about every 25 m, never inside a crossing street. */
-export function railWireSupports(l: RailLine): { s: number; underground: boolean }[] {
-  const seen = new Set<number>();
-  const out: { s: number; underground: boolean }[] = [];
-  for (let grid = 0; grid < l.length; grid += 25) {
-    let s = grid;
-    if (railHeight(l, s) >= -0.2) {
-      for (const crossing of l.avenue ? STREETS : AVENUES) {
-        const clearance = crossing.w / 2 + RAIL_MAST_CLEARANCE;
-        const along = l.start + s;
-        if (Math.abs(along - crossing.c) < clearance)
-          s = crossing.c + (along < crossing.c ? -clearance : clearance) - l.start;
-      }
-    }
-    const key = Math.round(s * 10);
-    if (s < 0 || s > l.length || seen.has(key)) continue;
-    seen.add(key);
-    out.push({ s, underground: railHeight(l, s) < -0.2 });
+/** Wire supports about every 25 m of track, never in a crossing street. */
+export function railWireSupports(l: RailLine): { s: number; kind: "mast" | "wall" | "ceiling" }[] {
+  const out: { s: number; kind: "mast" | "wall" | "ceiling" }[] = [];
+  let last = -100;
+  for (let grid = 0; grid < l.length; grid += 35) {
+    const clear = (at: number) => {
+      const p = railOffset(l, at, -RAIL_OFFSET);
+      return railUnderground(l, at) || !inCrossing(p.x, p.z, RAIL_MAST_CLEARANCE);
+    };
+    const s = shift(grid, clear, 40);
+    if (!clear(s) || s - last < 8 || s >= l.length) continue;
+    last = s;
+    const drop = RAIL_SURFACE - railHeight(l, s);
+    out.push({
+      s,
+      kind: railStationAt(l, s) ? "ceiling" : drop > 4.7 ? "wall" : "mast",
+    });
   }
   return out;
 }
-/** Street stops have no raised median: signs belong beyond both road kerbs. */
-export function railStationLayout(l: RailLine, s: number) {
-  const y = railHeight(l, s);
-  const underground = y < -0.2;
-  let along = l.start + s;
-  let across = l.c;
-  if (!underground) {
-    const road = (l.avenue ? AVENUES : STREETS).find((r) => Math.abs(r.c - l.c) < 0.01);
-    across += (road?.w ?? 24) / 2 + 0.7;
-    // The four-metre sign must also clear any intersecting street.
-    for (const crossing of l.avenue ? STREETS : AVENUES) {
-      const clearance = crossing.w / 2 + 3;
-      if (Math.abs(along - crossing.c) < clearance)
-        along = crossing.c + (along < crossing.c ? -clearance : clearance);
+export const RAIL_SPAN_POLE_HEIGHT = 7.4;
+/**
+ * Curves are hung like trolleybus corners: four poles on the corners of the crossing, a square of
+ * span cables between them, and pull-off cables holding the wire out towards the outside of the bend.
+ */
+export function railCurveSuspension(l: RailLine) {
+  type P = { x: number; y: number; z: number };
+  const poles: P[] = [],
+    cables: [P, P][] = [];
+  for (const piece of l.pieces) {
+    if (!piece.k) continue;
+    const mid = flat(l, piece.s0 + piece.len / 2);
+    const near = (roads: { c: number; w: number }[], v: number) =>
+      roads.reduce((a, b) => (Math.abs(b.c - v) < Math.abs(a.c - v) ? b : a));
+    const av = near(AVENUES, mid.x),
+      st = near(STREETS, mid.z);
+    const top = RAIL_SURFACE + RAIL_SPAN_POLE_HEIGHT;
+    const corners = [-1, 1].flatMap((i) =>
+      [-1, 1].map((j) => ({
+        x: av.c + i * (av.w / 2 + 1.6),
+        y: top,
+        z: st.c + j * (st.w / 2 + 1.6),
+      })),
+    );
+    poles.push(...corners);
+    for (const [a, b] of [
+      [0, 1],
+      [1, 3],
+      [3, 2],
+      [2, 0],
+    ] as const)
+      cables.push([corners[a]!, corners[b]!]);
+    // Centre of the bend: to the left of travel when k > 0.
+    const r = 1 / piece.k,
+      cx = piece.x + Math.cos(piece.h) * r,
+      cz = piece.z - Math.sin(piece.h) * r;
+    for (const f of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      const p = flat(l, piece.s0 + piece.len * f);
+      const ox = p.x - cx,
+        oz = p.z - cz;
+      let best = corners[0]!,
+        bestD = Infinity;
+      for (const c of corners) {
+        const d = Math.hypot(c.x - p.x, c.z - p.z);
+        if ((c.x - p.x) * ox + (c.z - p.z) * oz > 0 && d < bestD) {
+          best = c;
+          bestD = d;
+        }
+      }
+      cables.push([{ x: p.x, y: RAIL_SURFACE + RAIL_CONTACT_HEIGHT + 0.12, z: p.z }, best]);
     }
   }
-  return { x: l.avenue ? across : along, z: l.avenue ? along : across, y, underground };
+  return { poles, cables };
 }
-/** Each articulated body follows its own track tangent, including ramp transitions. */
-export function railBodyPose(l: RailLine, s: number, dir: 1 | -1, offset: number, length: number) {
-  const center = railPoint(l, s + dir * offset, dir);
-  const front = railPoint(l, s + dir * (offset + length / 2), dir);
-  const rear = railPoint(l, s + dir * (offset - length / 2), dir);
+/** Each articulated body spans its own chord of the track, on ramps and round curves. */
+export function railBodyPose(l: RailLine, s: number, offset: number, length: number) {
+  const front = railPoint(l, s + offset + length / 2);
+  const rear = railPoint(l, s + offset - length / 2);
+  const dx = front.x - rear.x,
+    dz = front.z - rear.z;
   return {
-    ...center,
-    pitch: Math.atan2(front.y - rear.y, Math.hypot(front.x - rear.x, front.z - rear.z)),
+    x: (front.x + rear.x) / 2,
+    y: (front.y + rear.y) / 2,
+    z: (front.z + rear.z) / 2,
+    heading: Math.atan2(dx, dz),
+    pitch: Math.atan2(front.y - rear.y, Math.hypot(dx, dz)),
   };
 }
+/** The open part of each ramp: the only place the street is cut away. */
 export function railPortals(lines: RailLine[]): Box[] {
-  return lines.flatMap((l) =>
-    [l.length * 0.3, l.length * 0.7 - 190].map((s) =>
-      l.avenue
-        ? { minX: l.c - 3.5, maxX: l.c + 3.5, minZ: l.start + s, maxZ: l.start + s + 190 }
-        : { minZ: l.c - 3.5, maxZ: l.c + 3.5, minX: l.start + s, maxX: l.start + s + 190 },
-    ),
-  );
+  return lines.flatMap((l) => {
+    const t = l.tunnel,
+      w = 3.75,
+      // Exactly where the roof drops below the street.
+      open = ROOF + RAIL_SURFACE + 0.05;
+    return [
+      [t.a - 0.5, t.a + open / t.slopeA],
+      [t.b - open / t.slopeB, t.b + 0.5],
+    ].map(([from = 0, to = 0]) =>
+      t.alongX
+        ? { minX: from, maxX: to, minZ: t.c - w, maxZ: t.c + w }
+        : { minX: t.c - w, maxX: t.c + w, minZ: from, maxZ: to },
+    );
+  });
 }
+/** The whole underground corridor, stations included: buried city geometry is cleared here. */
+export function railTunnelBoxes(lines: RailLine[]): Box[] {
+  return lines.map((l) => {
+    const t = l.tunnel,
+      w = 7.3;
+    return t.alongX
+      ? { minX: t.a, maxX: t.b, minZ: t.c - w, maxZ: t.c + w }
+      : { minX: t.c - w, maxX: t.c + w, minZ: t.a, maxZ: t.b };
+  });
+}
+const reversing = (t: Train, player: boolean) =>
+  player && (t.v < -0.05 || (Math.abs(t.v) <= 0.05 && t.gear === -1));
 /** Surface trams share bus priority; underground trains never request street greens. */
 export function requestRailPriority(r: Rail, priority: TransitPriority, clock: number) {
-  for (const t of r.trains) {
-    const l = r.lines[t.line];
-    if (!l || t.complete || t.doors) continue;
-    const p = railPoint(l, t.s, t.dir);
+  for (let i = 0; i < r.trains.length; i++) {
+    const t = r.trains[i];
+    const l = t && r.lines[t.line];
+    if (!t || !l || t.complete || t.doors) continue;
+    const p = railPoint(l, t.s);
     if (p.y <= -0.2) continue;
-    const motion = t.v < -0.05 || (Math.abs(t.v) <= 0.05 && t.gear === -1) ? -1 : 1;
+    const motion = reversing(t, true) ? -1 : 1;
     const approach = lightAhead(
       p.x,
       p.z,
@@ -192,32 +519,48 @@ export function requestRailPriority(r: Rail, priority: TransitPriority, clock: n
       priority,
     );
     if (approach?.crossing && approach.dist < 100)
-      requestTransitPriority(priority, clock, approach.crossing.x, approach.crossing.z, l.avenue);
+      requestTransitPriority(
+        priority,
+        clock,
+        approach.crossing.x,
+        approach.crossing.z,
+        Math.abs(Math.cos(p.heading)) > Math.abs(Math.sin(p.heading)),
+      );
   }
 }
 export function driveTrain(r: Rail, line: number) {
-  const index = r.trains.findIndex((t) => t.line === line && t.dir === 1);
+  const index = r.trains.findIndex((t) => t.line === line);
   const l = r.lines[line];
   if (index < 0 || !l) return;
-  if (r.player !== null) {
+  if (r.player !== null && r.player !== index) {
     const old = r.trains[r.player];
-    if (old) old.complete = true;
+    if (old) old.goal = Infinity;
   }
-  r.trains[index] = newTrain(l, line, 1);
+  r.trains[index] = newTrain(l, line, 0, stopsToTerminal(l, 1));
   r.player = index;
+}
+/** After a finished trip the same tram carries on round the loop to the other end. */
+export function continueTrain(r: Rail) {
+  const t = r.trains[r.player ?? -1];
+  const l = t && r.lines[t.line];
+  if (!t || !l || !t.complete) return;
+  t.complete = false;
+  t.gear = 1;
+  t.served = 0;
+  t.goal = stopsToTerminal(l, t.next);
 }
 export function trainDoors(r: Rail): boolean {
   const t = r.trains[r.player ?? -1];
   const l = t && r.lines[t.line];
   if (!t || !l || Math.abs(t.v) > 0.15) return false;
   const st = l.stations[t.next];
-  if (!t.doors && (!st || Math.abs(t.s - st.s) > 6)) return false;
+  if (!t.doors && (!st || Math.abs(wrap(t.s - st.s, l.length)) > 6)) return false;
   if (t.doors && t.dwell < 5) return false;
   t.doors = !t.doors;
   if (!t.doors) advanceStation(t, l);
   return true;
 }
-/** Reverse changes motion, never the track lane or the ordered trip stops. */
+/** Reverse changes motion, never the track or the ordered trip stops. */
 export function selectTrainGear(r: Rail, gear: -1 | 0 | 1): boolean {
   const t = r.trains[r.player ?? -1];
   if (!t || Math.abs(t.v) > 0.15) return false;
@@ -228,11 +571,16 @@ export function selectTrainGear(r: Rail, gear: -1 | 0 | 1): boolean {
 function advanceStation(t: Train, l: RailLine) {
   t.served++;
   t.dwell = 0;
-  t.next += t.dir;
-  if (t.next < 0 || t.next >= l.stations.length) {
+  t.next = mod(t.next + 1, l.stations.length);
+  if (t.served >= t.goal) {
     t.complete = true;
     t.v = 0;
   }
+}
+/** Metres to the next curve in the direction of motion; 0 on one. */
+function curveAhead(l: RailLine, s: number, motion: number) {
+  const { p, t } = pieceAt(l, s);
+  return p.k ? 0 : motion > 0 ? p.len - t : t;
 }
 export function stepRail(
   r: Rail,
@@ -247,10 +595,7 @@ export function stepRail(
     const l = t && r.lines[t.line];
     if (!t || !l) continue;
     const player = r.player === i;
-    if (t.complete) {
-      if (player) continue;
-      Object.assign(t, newTrain(l, t.line, t.dir === 1 ? -1 : 1));
-    }
+    if (t.complete) continue;
     if (t.doors) {
       t.v = 0;
       t.dwell += dt;
@@ -261,13 +606,17 @@ export function stepRail(
       continue;
     }
     const st = l.stations[t.next];
-    const gap = st ? (st.s - t.s) * t.dir : 0;
-    const motion = player && (t.v < -0.05 || (Math.abs(t.v) <= 0.05 && t.gear === -1)) ? -1 : 1;
+    const gap = st ? wrap(st.s - t.s, l.length) : 0;
+    const motion = reversing(t, player) ? -1 : 1;
     let limit =
       motion === -1
         ? 6
         : Math.min(player ? 18 : 14, Math.sqrt(2 * RAIL_BRAKE * Math.max(0, gap - 1)));
-    const p = railPoint(l, t.s, t.dir),
+    limit = Math.min(
+      limit,
+      Math.sqrt(RAIL_CURVE_SPEED ** 2 + 2 * RAIL_BRAKE * 0.7 * curveAhead(l, t.s, motion)),
+    );
+    const p = railPoint(l, t.s),
       fx = Math.sin(p.heading) * motion,
       fz = Math.cos(p.heading) * motion;
     if (p.y > -0.2) {
@@ -291,9 +640,9 @@ export function stepRail(
     }
     for (let j = 0; j < r.trains.length; j++) {
       const other = r.trains[j];
-      if (j === i || !other || other.line !== t.line || other.dir !== t.dir) continue;
-      const d = (other.s - t.s) * t.dir * motion;
-      if (d > 0)
+      if (j === i || !other || other.line !== t.line) continue;
+      const d = mod((other.s - t.s) * motion, l.length);
+      if (d < 300)
         limit = Math.min(limit, Math.sqrt(2 * RAIL_BRAKE * Math.max(0, d - TRAIN_LENGTH - 5)));
     }
     const power = player ? input.throttle * Math.abs(t.gear) : 1;
@@ -304,9 +653,8 @@ export function stepRail(
         0,
         Math.min(limit, Math.abs(t.v) + (power * RAIL_ACCEL - brake * RAIL_BRAKE - 0.06) * dt),
       );
-    t.s = Math.max(15, Math.min(l.length - 15, t.s + t.dir * t.v * dt));
     if (t.v === 0) t.v = 0; // Normalize reverse's negative zero at a standstill.
-    if ((t.s <= 15 && t.dir * t.v < 0) || (t.s >= l.length - 15 && t.dir * t.v > 0)) t.v = 0;
+    t.s = mod(t.s + t.v * dt, l.length);
     if (!player && gap <= 1.2 && gap >= -1 && t.v < 0.5) {
       t.s = st?.s ?? t.s;
       t.v = 0;

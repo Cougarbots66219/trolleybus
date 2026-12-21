@@ -371,7 +371,21 @@ export function Menu() {
         <p className="mt-5 text-[0.7rem] leading-relaxed text-muted-foreground">
           Bus based on “New Flyer Xcelsior XN40 – Bus Simulator 17” by Villanueva-Jonatan-32621
           (sketchfab.com/vj32621), licensed CC BY 4.0, repainted and fitted with trolley poles.
-          Traffic models by Kenney (CC0). Original articulated tram designed for this game.
+          Traffic models by Kenney (CC0). Tram: “[Gmod] SW Tf/m Caf Urbos 300 A12EG” by f8w 💜📺
+          Mariah Arts,{" "}
+          <a className="underline" href="https://skfb.ly/pOCQI" target="_blank" rel="noreferrer">
+            Sketchfab
+          </a>
+          ,{" "}
+          <a
+            className="underline"
+            href="http://creativecommons.org/licenses/by/4.0/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            CC BY 4.0
+          </a>{" "}
+          (shortened and cut into jointed sections).
         </p>
       </div>
     </div>

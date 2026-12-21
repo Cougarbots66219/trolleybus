@@ -1,159 +1,284 @@
 import { describe, it, expect } from "vitest";
 import {
   createRail,
+  continueTrain,
   driveTrain,
+  inCrossing,
   railHeight,
   railPoint,
+  railOffset,
   railContactPoint,
+  railCurve,
+  railCurveSuspension,
+  railDestination,
+  railPortals,
+  railStationAt,
   railWireSupports,
   RAIL_MAST_CLEARANCE,
-  railStationLayout,
+  RAIL_OFFSET,
+  RAIL_PLATFORM_EDGE,
   railTunnelEnclosed,
   RAIL_BOARDING_HEIGHT,
   RAIL_CONTACT_HEIGHT,
   railBodyPose,
   TRAIN_LENGTH,
   TRAM_SECTIONS,
+  TRAM_SECTION_SPANS,
+  TRAM_BODY_LIFT,
+  RAIL_STREET_PLATFORM,
   stepRail,
   trainDoors,
   selectTrainGear,
 } from "@/game/sim/rail";
 import { AVENUES, STREETS } from "@/game/sim/world";
+import { NAMED_AVENUES, NAMED_STREETS } from "@/game/sim/streets";
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 describe("mixed rail service", () => {
-  it("keeps tunnel roofs below the street at both entrances", () => {
-    for (const line of createRail().lines) {
-      expect(railTunnelEnclosed(line, line.length * 0.3)).toBe(false);
-      expect(railTunnelEnclosed(line, line.length * 0.7)).toBe(false);
-      expect(railTunnelEnclosed(line, line.length * 0.5)).toBe(true);
-      for (let s = line.length * 0.3; s < line.length * 0.7; s += 5)
-        if (railTunnelEnclosed(line, s)) expect(railHeight(line, s) + 5.95).toBeLessThan(-0.05);
+  it("makes each line one continuous loop that turns round at both ends", () => {
+    for (const l of createRail().lines) {
+      let total = 0;
+      for (let s = 0; s < l.length; s += 1) {
+        const a = railPoint(l, s),
+          b = railPoint(l, s + 1);
+        // No gaps or kinks anywhere, including where the loop closes.
+        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(1.01);
+        expect(Math.abs(turn(a.heading, b.heading))).toBeLessThan(0.07);
+        total += turn(a.heading, b.heading);
+      }
+      expect(Math.abs(Math.abs(total) - 2 * Math.PI)).toBeLessThan(0.01);
+      const terminals = l.stations.filter((s) => s.terminal);
+      expect(terminals).toHaveLength(2);
+      for (const stop of terminals) expect(stop.underground).toBe(false);
     }
   });
-  it("puts the shared platform at the right-side door threshold in both directions", () => {
-    expect(RAIL_BOARDING_HEIGHT).toBeCloseTo(0.15 + 1.74 - 2.32 / 2);
-    for (const line of createRail().lines)
-      for (const dir of [1, -1] as const) {
-        const track = railPoint(line, line.length / 2, dir);
-        const platform = railStationLayout(line, line.length / 2);
+  it("makes line K longer by turning from Columbus Av onto Bleecker St", () => {
+    const k = createRail().lines[1]!;
+    const columbus = NAMED_AVENUES.find((r) => r.name === "Columbus Av")!.c;
+    const bleecker = NAMED_STREETS.find((r) => r.name === "Bleecker St")!.c;
+    let onAvenue = 0,
+      onStreet = 0;
+    for (let s = 0; s < k.length; s += 1) {
+      const p = railPoint(k, s);
+      if (Math.abs(p.x - columbus) < 3) onAvenue++;
+      else if (Math.abs(p.z - bleecker) < 3) onStreet++;
+    }
+    // The old straight line was 2,552 m of track each way.
+    expect(k.length / 2).toBeGreaterThan(2552 + 800);
+    expect(onAvenue).toBeGreaterThan(3500);
+    expect(onStreet).toBeGreaterThan(900);
+    expect(k.stations.some((s) => s.name.startsWith("Bleecker St"))).toBe(true);
+  });
+  it("never lets a street cross an open ramp, and only cuts the street where the ramp is open", () => {
+    const r = createRail();
+    const portals = railPortals(r.lines);
+    expect(portals).toHaveLength(4);
+    for (const box of portals)
+      for (let x = box.minX; x <= box.maxX; x += 1)
+        for (let z = box.minZ; z <= box.maxZ; z += 1) expect(inCrossing(x, z, 1)).toBe(false);
+    for (const l of r.lines)
+      for (let s = 0; s < l.length; s += 1) {
+        const p = railPoint(l, s);
+        const cut = portals.some(
+          (b) => p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ,
+        );
+        // Below the street but not yet roofed: the street must be open above the track.
+        if (p.y < -0.3 && !railTunnelEnclosed(l, s)) expect(cut).toBe(true);
+        if (railTunnelEnclosed(l, s)) {
+          expect(cut).toBe(false);
+          expect(p.y + 5.95).toBeLessThan(-0.05);
+        }
+        if (p.y < -0.2 && inCrossing(p.x, p.z)) expect(railTunnelEnclosed(l, s)).toBe(true);
+      }
+  });
+  it("has surface, ramp and underground track on both lines, at separate depths where they cross", () => {
+    const r = createRail();
+    expect(r.lines).toHaveLength(2);
+    const depth = (i: number) =>
+      Math.min(
+        ...Array.from({ length: Math.ceil(r.lines[i]!.length / 5) }, (_, k) =>
+          railHeight(r.lines[i]!, k * 5),
+        ),
+      );
+    expect(depth(0)).toBeLessThan(-9);
+    expect(Math.abs(depth(0) - depth(1))).toBeGreaterThan(5);
+    for (const l of r.lines) {
+      expect(railHeight(l, 20)).toBe(0.12);
+      expect(l.stations.filter((s) => s.underground).length).toBeGreaterThanOrEqual(4);
+      expect(l.stations.filter((s) => !s.underground).length).toBeGreaterThanOrEqual(6);
+    }
+  });
+  it("puts every platform on the tram's right at door height, on level straight track", () => {
+    // The model's door sills are 0.31 m above its wheels; its body is 2.65 m wide.
+    expect(RAIL_BOARDING_HEIGHT).toBeCloseTo(TRAM_BODY_LIFT + 0.31, 1);
+    expect(RAIL_PLATFORM_EDGE - 2.65 / 2).toBeGreaterThan(0.05);
+    expect(RAIL_PLATFORM_EDGE - 2.65 / 2).toBeLessThan(0.2);
+    for (const l of createRail().lines)
+      for (const stop of l.stations) {
+        const track = railPoint(l, stop.s),
+          edge = railOffset(l, stop.s, RAIL_PLATFORM_EDGE);
+        // Right of travel: forward x up.
         const right =
-          (platform.x - track.x) * Math.cos(track.heading) -
-          (platform.z - track.z) * Math.sin(track.heading);
-        expect(right).toBeGreaterThan(0);
-        expect(right - 0.4 - 1.385).toBeCloseTo(0.065);
+          -(edge.x - track.x) * Math.cos(track.heading) +
+          (edge.z - track.z) * Math.sin(track.heading);
+        expect(right).toBeCloseTo(RAIL_PLATFORM_EDGE);
+        for (let d = -TRAIN_LENGTH / 2; d <= TRAIN_LENGTH / 2; d += 2) {
+          expect(railHeight(l, stop.s + d)).toBe(track.y);
+          expect(railCurve(l, stop.s + d)).toBe(0);
+        }
+        expect(stop.underground).toBe(track.y < -0.2);
+        expect(!!railStationAt(l, stop.s)).toBe(stop.underground);
+        if (stop.terminal) continue;
+        // The opposite platform faces this one: outer sides, never a shared island.
+        const twin = l.stations.find((o) => {
+          const p = railPoint(l, o.s);
+          return o !== stop && Math.hypot(p.x - track.x, p.z - track.z) < 2 * RAIL_OFFSET + 0.1;
+        })!;
+        expect(twin).toBeDefined();
+        const other = railOffset(l, twin.s, RAIL_PLATFORM_EDGE);
+        expect(Math.hypot(other.x - edge.x, other.z - edge.z)).toBeCloseTo(
+          2 * (RAIL_OFFSET + RAIL_PLATFORM_EDGE),
+        );
       }
   });
-  it("keeps protected street platforms clear of intersecting traffic streets", () => {
-    for (const line of createRail().lines)
-      for (const station of line.stations) {
-        if (railHeight(line, station.s) < -0.2) continue;
-        for (const crossing of line.avenue ? STREETS : AVENUES)
-          expect(Math.abs(line.start + station.s - crossing.c) - 13).toBeGreaterThan(
-            crossing.w / 2,
-          );
+  it("keeps street platforms clear of intersecting traffic streets", () => {
+    for (const l of createRail().lines)
+      for (const stop of l.stations) {
+        if (stop.underground) continue;
+        for (let d = -RAIL_STREET_PLATFORM / 2; d <= RAIL_STREET_PLATFORM / 2; d += 1) {
+          const p = railOffset(l, stop.s + d, RAIL_PLATFORM_EDGE + 0.4);
+          expect(inCrossing(p.x, p.z, 1)).toBe(false);
+        }
       }
   });
-  it("keeps street stop signs outside traffic lanes and crossing streets, without raised platforms", () => {
-    for (const line of createRail().lines) {
-      const road = (line.avenue ? AVENUES : STREETS).find((r) => r.c === line.c)!;
-      for (const station of line.stations) {
-        const p = railStationLayout(line, station.s);
-        if (railHeight(line, station.s) < -0.2) continue;
-        expect(p.underground).toBe(false);
-        expect(Math.abs((line.avenue ? p.x : p.z) - line.c) - 0.06).toBeGreaterThan(road.w / 2);
-        for (const crossing of line.avenue ? STREETS : AVENUES)
-          expect(Math.abs((line.avenue ? p.z : p.x) - crossing.c) - 2).toBeGreaterThan(
-            crossing.w / 2,
-          );
-      }
-    }
-  });
-  it("preserves underground station platforms between the tracks", () => {
-    for (const line of createRail().lines) {
-      const p = railStationLayout(line, line.length / 2);
-      expect(p.underground).toBe(true);
-      expect(line.avenue ? p.x : p.z).toBe(line.c);
-      expect(p.y).toBe(railHeight(line, line.length / 2));
-    }
-  });
-  it("keeps median wire masts out of every crossing street", () => {
+  it("keeps wire masts out of every crossing street and supports the wire all the way round", () => {
     for (const l of createRail().lines) {
       const supports = railWireSupports(l);
-      const surface = supports.filter((p) => !p.underground);
-      expect(surface.length).toBeGreaterThan(20);
-      for (const p of surface)
-        for (const crossing of l.avenue ? STREETS : AVENUES)
-          expect(Math.abs(l.start + p.s - crossing.c)).toBeGreaterThanOrEqual(
-            crossing.w / 2 + RAIL_MAST_CLEARANCE - 1e-6,
-          );
-      // Wires still get a support at least every 60 m across the widest crossing.
+      const masts = supports.filter((p) => p.kind === "mast");
+      expect(masts.length).toBeGreaterThan(40);
+      for (const p of masts) {
+        // Masts in the open ramp stand on the trench floor, which no street crosses.
+        if (railHeight(l, p.s) < -0.2) continue;
+        const base = railOffset(l, p.s, -RAIL_OFFSET);
+        expect(inCrossing(base.x, base.z, RAIL_MAST_CLEARANCE - 0.01)).toBe(false);
+      }
+      for (const p of supports) {
+        if (p.kind === "ceiling") expect(railStationAt(l, p.s)).toBeDefined();
+        // Wall hangers need a wall that reaches them.
+        if (p.kind === "wall") expect(railHeight(l, p.s)).toBeLessThan(-4.5);
+      }
       for (let i = 1; i < supports.length; i++)
-        expect(supports[i]!.s - supports[i - 1]!.s).toBeLessThanOrEqual(60);
+        expect(supports[i]!.s - supports[i - 1]!.s).toBeLessThanOrEqual(90);
     }
   });
-  it("keeps overhead contact wires over both track lanes on the street, ramps and underground", () => {
-    for (const line of createRail().lines)
-      for (const dir of [1, -1] as const)
-        for (const s of [30, line.length * 0.3 + 95, line.length * 0.5, line.length - 30]) {
-          const track = railPoint(line, s, dir),
-            wire = railContactPoint(line, s, dir);
-          expect(wire.x).toBe(track.x);
-          expect(wire.z).toBe(track.z);
-          expect(wire.y - track.y).toBeCloseTo(4.66);
-          expect(RAIL_CONTACT_HEIGHT).toBeCloseTo(0.15 + 4.48 + 0.03);
-          expect(wire.y - track.y).toBeLessThan(5.35);
-        }
-  });
-  it("keeps five articulated bodies on the same track in both directions", () => {
-    for (const line of createRail().lines)
-      for (const dir of [1, -1] as const) {
-        const s = line.length / 2,
-          spacing = TRAIN_LENGTH / TRAM_SECTIONS;
-        const bodies = Array.from({ length: TRAM_SECTIONS }, (_, i) =>
-          railBodyPose(line, s, dir, (2 - i) * spacing, spacing),
-        );
-        expect(bodies).toHaveLength(5);
-        for (let i = 0; i < bodies.length; i++) {
-          const body = bodies[i]!;
-          const expected = railPoint(line, s + dir * (2 - i) * spacing, dir);
-          expect(body.x).toBeCloseTo(expected.x);
-          expect(body.z).toBeCloseTo(expected.z);
-          expect(body.pitch).toBeCloseTo(0);
-          if (i)
-            expect(Math.hypot(body.x - bodies[i - 1]!.x, body.z - bodies[i - 1]!.z)).toBeCloseTo(
-              spacing,
-            );
-        }
+  it("keeps the overhead contact wire above the track on the street, ramps, curves and underground", () => {
+    // Just above the model's raised pantograph head (4.55 m above its wheels).
+    expect(RAIL_CONTACT_HEIGHT - (TRAM_BODY_LIFT + 4.547)).toBeGreaterThan(0.02);
+    expect(RAIL_CONTACT_HEIGHT - (TRAM_BODY_LIFT + 4.547)).toBeLessThan(0.08);
+    for (const l of createRail().lines)
+      for (let s = 0; s < l.length; s += 37) {
+        const track = railPoint(l, s),
+          wire = railContactPoint(l, s);
+        expect(wire.x).toBe(track.x);
+        expect(wire.z).toBe(track.z);
+        expect(wire.y - track.y).toBeCloseTo(RAIL_CONTACT_HEIGHT);
       }
   });
-  it("articulates independently when a tram straddles a tunnel ramp", () => {
-    for (const line of createRail().lines)
-      for (const dir of [1, -1] as const) {
-        const s = line.length * 0.3,
-          spacing = TRAIN_LENGTH / TRAM_SECTIONS;
-        const front = railBodyPose(line, s, dir, 2 * spacing, spacing);
-        const rear = railBodyPose(line, s, dir, -2 * spacing, spacing);
-        expect(Math.abs(front.pitch - rear.pitch)).toBeGreaterThan(0.04);
-        expect(Number.isFinite(front.pitch)).toBe(true);
-        expect(Number.isFinite(rear.pitch)).toBe(true);
-        const joint = railBodyPose(line, s, dir, 1.5 * spacing, 0.4);
-        expect(joint.y).toBeCloseTo(railHeight(line, s + dir * 1.5 * spacing));
+  it("hangs every curve from corner poles on the outside of the bend, never in the road", () => {
+    for (const l of createRail().lines) {
+      const { poles, cables } = railCurveSuspension(l);
+      let curves = 0;
+      for (let s = 1; s < l.length; s += 1) if (railCurve(l, s) && !railCurve(l, s - 1)) curves++;
+      expect(curves).toBeGreaterThanOrEqual(8);
+      expect(poles).toHaveLength(curves * 4);
+      // A square of four spans and five pull-offs per curve.
+      expect(cables).toHaveLength(curves * 9);
+      for (const p of poles) {
+        expect(AVENUES.some((r) => Math.abs(p.x - r.c) < r.w / 2 + 1)).toBe(false);
+        expect(STREETS.some((r) => Math.abs(p.z - r.c) < r.w / 2 + 1)).toBe(false);
       }
+      for (const [a, b] of cables) {
+        // Above the trams' roofs and pantographs all the way.
+        expect(Math.min(a.y, b.y)).toBeGreaterThan(0.12 + RAIL_CONTACT_HEIGHT);
+        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(45);
+      }
+    }
+  });
+  it("keeps the tram's five bodies end to end in line on straight level track", () => {
+    expect(TRAM_SECTION_SPANS).toHaveLength(5);
+    expect(TRAM_SECTIONS).toBe(5);
+    // Joint to joint without gaps, and together exactly the tram's length.
+    const first = TRAM_SECTION_SPANS[0]!,
+      last = TRAM_SECTION_SPANS[4]!;
+    expect(last[0] + last[1] / 2 - (first[0] - first[1] / 2)).toBeCloseTo(TRAIN_LENGTH, 1);
+    for (let i = 1; i < 5; i++) {
+      const a = TRAM_SECTION_SPANS[i - 1]!,
+        b = TRAM_SECTION_SPANS[i]!;
+      expect(b[0] - b[1] / 2).toBeCloseTo(a[0] + a[1] / 2, 1);
+    }
+    for (const l of createRail().lines) {
+      const s = l.stations[0]!.s;
+      for (const [offset, length] of TRAM_SECTION_SPANS) {
+        const body = railBodyPose(l, s, offset, length),
+          expected = railPoint(l, s + offset);
+        expect(body.x).toBeCloseTo(expected.x);
+        expect(body.z).toBeCloseTo(expected.z);
+        expect(body.pitch).toBeCloseTo(0);
+        expect(turn(body.heading, expected.heading)).toBeCloseTo(0);
+      }
+    }
+  });
+  it("bends at every joint on tunnel ramps and round the turning curves", () => {
+    for (const l of createRail().lines) {
+      let ramp = 0;
+      while (railHeight(l, ramp) > 0.1) ramp += 1;
+      const pose = (s: number) => TRAM_SECTION_SPANS.map(([o, len]) => railBodyPose(l, s, o, len));
+      const onRamp = pose(ramp);
+      expect(Math.abs(onRamp[4]!.pitch - onRamp[0]!.pitch)).toBeGreaterThan(0.04);
+      let curve = 0;
+      while (!railCurve(l, curve)) curve += 1;
+      const onCurve = pose(curve + 14);
+      for (let i = 1; i < 5; i++) {
+        // Every neighbouring pair of bodies stands at a different angle: the joint between them bends.
+        expect(Math.abs(turn(onCurve[i]!.heading, onCurve[i - 1]!.heading))).toBeGreaterThan(0.1);
+        expect(onCurve[i]!.pitch).toBeCloseTo(0);
+      }
+    }
+  });
+  it("slows for the turning curves and carries on round them", () => {
+    const r = createRail();
+    driveTrain(r, 0);
+    const t = r.trains[0]!,
+      l = r.lines[0]!;
+    let curve = 0;
+    while (!railCurve(l, curve)) curve += 1;
+    t.s = curve - 120;
+    t.next = l.stations.findIndex((s) => s.terminal);
+    const before = railPoint(l, t.s).heading;
+    let fastest = 0;
+    for (let n = 0; n < 60 * 240; n++) {
+      stepRail(r, { ...idle, throttle: 1 }, 1 / 60, n / 60);
+      if (railCurve(l, t.s)) fastest = Math.max(fastest, t.v);
+    }
+    expect(fastest).toBeGreaterThan(3);
+    expect(fastest).toBeLessThanOrEqual(6.01);
+    // It has turned onto the loop towards the turning-loop stop.
+    expect(Math.abs(turn(before, railPoint(l, t.s).heading))).toBeCloseTo(Math.PI / 2);
   });
   it("reverses on the same track with a manual selector and never reverses from braking", () => {
     const r = createRail();
     driveTrain(r, 0);
     const t = r.trains[0]!,
       l = r.lines[0]!;
-    t.s = l.length / 2;
-    t.next = l.stations.findIndex((station) => station.s > t.s + 20);
+    t.s = l.stations[2]!.s + 150;
+    t.next = 3;
     const start = t.s,
-      position = railPoint(l, t.s, t.dir);
+      position = railPoint(l, t.s);
     expect(selectTrainGear(r, -1)).toBe(true);
     for (let n = 0; n < 120; n++) stepRail(r, { ...idle, throttle: 1 }, 1 / 60, n / 60);
     expect(t.s).toBeLessThan(start);
     expect(t.v).toBeLessThan(0);
-    expect(railPoint(l, t.s, t.dir).z).toBe(position.z);
+    expect(railPoint(l, t.s).z).toBe(position.z);
     expect(selectTrainGear(r, 1)).toBe(false);
     expect(trainDoors(r)).toBe(false);
     for (let n = 0; n < 240; n++) stepRail(r, { ...idle, brake: 1 }, 1 / 60, n / 60);
@@ -173,44 +298,38 @@ describe("mixed rail service", () => {
     driveTrain(r, 0);
     const t = r.trains[0]!,
       l = r.lines[0]!;
-    t.s = 80;
+    t.s = l.stations[0]!.s;
     selectTrainGear(r, -1);
-    const p = railPoint(l, t.s, t.dir),
+    const p = railPoint(l, t.s),
       start = t.s;
-    stepRail(r, { ...idle, throttle: 1 }, 1, 0, undefined, [{ x: p.x - 12, z: p.z, r: 2 }]);
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0, undefined, [
+      { x: p.x - Math.sin(p.heading) * 22, z: p.z - Math.cos(p.heading) * 22, r: 2 },
+    ]);
     expect(t.s).toBe(start);
     stepRail(r, { ...idle, throttle: 1 }, 1, 0);
     expect(t.s).toBeLessThan(start);
   });
-  it("has two lines each with surface, ramps and underground sections", () => {
-    const r = createRail();
-    expect(r.lines).toHaveLength(2);
-    for (const l of r.lines) {
-      expect(railHeight(l, 20)).toBe(0.12);
-      expect(railHeight(l, l.length / 2)).toBeLessThan(-9);
-      expect(railHeight(l, l.length - 20)).toBe(0.12);
-      expect(l.stations.length).toBeGreaterThan(4);
-    }
-  });
-  it("keeps crossing underground tracks at separate heights", () => {
-    const r = createRail();
-    const a = r.lines[0]!,
-      b = r.lines[1]!;
-    expect(Math.abs(railHeight(a, b.c - a.start) - railHeight(b, a.c - b.start))).toBeGreaterThan(
-      5,
-    );
-  });
-  it("runs automatically alongside a player-operated train", () => {
+  it("runs automatic trams round a turning loop alongside a player-operated tram", () => {
     const r = createRail();
     driveTrain(r, 0);
+    const l = r.lines[0]!;
     const t = r.trains[r.player!]!;
-    const other = r.trains[2]!;
+    const other = r.trains.find((x, i) => x.line === 0 && i !== r.player)!;
+    const far = l.stations.findIndex((x) => x.terminal);
+    let curve = 0;
+    while (!railCurve(l, curve)) curve += 1;
+    other.s = curve - 150;
+    other.next = far;
     const s = t.s,
-      os = other.s;
-    for (let n = 0; n < 2400; n++) stepRail(r, { ...idle, throttle: 1 }, 1 / 60, n / 60);
+      before = railPoint(l, other.s).heading;
+    for (let n = 0; n < 60 * 600; n++)
+      stepRail(r, { ...idle, throttle: n < 600 ? 1 : 0, brake: n < 600 ? 0 : 1 }, 1 / 60, n / 60);
     expect(t.s).toBeGreaterThan(s);
-    expect(other.s).not.toBe(os);
-    expect(railPoint(r.lines[0]!, t.s, t.dir).y).toBe(0.12);
+    // It served the loop stop by itself and carried on back towards the other end.
+    expect(other.served).toBeGreaterThanOrEqual(1);
+    expect(other.s).toBeGreaterThan(l.stations[far]!.s);
+    expect(Math.abs(turn(before, railPoint(l, other.s).heading))).toBeGreaterThan(1.5);
+    expect(other.complete).toBe(false);
   });
   it("keeps doors locked while moving and requires station service before advancing", () => {
     const r = createRail();
@@ -232,27 +351,50 @@ describe("mixed rail service", () => {
     driveTrain(r, 0);
     const t = r.trains[0]!,
       l = r.lines[0]!,
-      p = railPoint(l, t.s, 1),
+      p = railPoint(l, t.s),
       start = t.s;
-    stepRail(r, { ...idle, throttle: 1 }, 1, 0, undefined, [{ x: p.x + 12, z: p.z, r: 2 }]);
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0, undefined, [
+      { x: p.x + Math.sin(p.heading) * 22, z: p.z + Math.cos(p.heading) * 22, r: 2 },
+    ]);
     expect(t.s).toBe(start);
     stepRail(r, { ...idle, throttle: 1 }, 1, 0);
     expect(t.s).toBeGreaterThan(start);
   });
-  it("does not propel the player train without power and stops at route completion", () => {
+  it("ends the player's trip at the turning-loop stop, then continues round to the other end", () => {
     const r = createRail();
     driveTrain(r, 0);
-    const t = r.trains[0]!;
+    const t = r.trains[0]!,
+      l = r.lines[0]!;
     const s = t.s;
     stepRail(r, idle, 1, 0);
     expect(t.s).toBe(s);
-    t.next = r.lines[0]!.stations.length - 1;
-    t.s = r.lines[0]!.stations[t.next]!.s;
+    const far = l.stations.findIndex((x) => x.terminal);
+    expect(t.goal).toBe(far);
+    expect(railDestination(l, t)).toBe(l.stations[far]!.name);
+    t.served = t.goal - 1;
+    t.next = far;
+    t.s = l.stations[far]!.s;
     trainDoors(r);
     stepRail(r, idle, 5, 0);
     trainDoors(r);
     expect(t.complete).toBe(true);
     stepRail(r, { ...idle, throttle: 1 }, 1, 0);
     expect(t.v).toBe(0);
+    continueTrain(r);
+    expect(t.complete).toBe(false);
+    expect(t.goal).toBe(l.stations.length - far - 1);
+    expect(railDestination(l, t)).toBe(l.stations[l.stations.length - 1]!.name);
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0);
+    expect(t.s).toBeGreaterThan(l.stations[far]!.s);
+  });
+  it("uses the wide roads for the tracks", () => {
+    for (const l of createRail().lines)
+      for (let s = 0; s < l.length; s += 10) {
+        const p = railPoint(l, s);
+        expect(
+          AVENUES.some((r) => r.w >= 24 && Math.abs(p.x - r.c) < 12) ||
+            STREETS.some((r) => r.w >= 24 && Math.abs(p.z - r.c) < 12),
+        ).toBe(true);
+      }
   });
 });

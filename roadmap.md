@@ -1,5 +1,20 @@
 # Roadmap
 
+- [x] Fix tram tunnel entrances: no cars or crossing streets over the open ramp, no holes in the street above the tunnel — ramps now fit between crossing streets; checked live on both lines
+- [x] Add turning loops at both ends of each tram line — block loops at all four ends; tests and live views
+- [x] Make line K longer by turning onto another road at its end — turns from Columbus Av onto Bleecker St; tested
+- [x] Put platforms on the right side of the tram everywhere (street and underground) — outer side platforms at every stop; tested and seen live
+- [x] Make underground stations look like real underground stations — tiled halls with side platforms, columns, lighting, benches, stairs; seen live
+- [x] Fix missing buildings around the tram (city not drawn near the train) — city stays drawn in open ramps; seen live
+- [x] Fix the crossing where nobody moves and the light flips between green and red forever — repeat priority now waits a full cycle; tested, trams kept moving in a 15-minute traffic run
+- [x] Stand every tram wire pole on the concrete median, never in an intersection — 14 m back from crossings with concrete footings; tested and seen live
+- [x] No protected left-turn stoplights at crossings on the tram routes — tested
+- [x] Hang tram wires through curves from span wires, like the trolleybus corners — corner poles, span square and pull-offs; tested and seen live
+- [x] Use the uploaded CAF Urbos 300 tram (CC BY 4.0, credit f8w Mariah Arts), articulated — five jointed bodies (shortened from seven to fit the stops), sliding right doors; seen live
+- [x] Trolleybus cab camera is blocked by a seat — eye point moved ahead of the seat; seen live
+- [x] Tram: reverse view and all the camera views the trolleybus has — cab, rear cab, roof, overhead and outside views; tested and seen live
+
+
 - [x] Make tunnel entrances continuous — both ramps on both lines checked live
 - [x] Add protected right-side level boarding beside existing street tracks and underground — clearance tests and both street platforms checked
 - [x] Check and improve tram overhead-wire visibility — darker thicker contact wires checked in street and ramp views

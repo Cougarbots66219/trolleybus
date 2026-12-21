@@ -816,7 +816,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   for (const t of g.rail.trains) {
     const l = g.rail.lines[t.line];
     if (!l) continue;
-    const p = railPoint(l, t.s, t.dir);
+    const p = railPoint(l, t.s);
     if (p.y < -0.2) continue;
     for (let o = -TRAIN_LENGTH / 2; o <= TRAIN_LENGTH / 2; o += 3)
       trafficHazards.push({
@@ -868,7 +868,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
     g.trafficTimer = 1;
     const train = g.rail.trains[g.rail.player ?? -1];
     const line = train && g.rail.lines[train.line];
-    const focus = g.mode === "train" && train && line ? railPoint(line, train.s, train.dir) : b;
+    const focus = g.mode === "train" && train && line ? railPoint(line, train.s) : b;
     recycleTraffic(g.traffic, focus.x, focus.z);
     if (g.streetLife.walkers.every((p) => Math.hypot(p.x - b.x, p.z - b.z) > 420))
       g.streetLife = createStreetLife(g.traffic.net, focus.x, focus.z);
@@ -1018,7 +1018,7 @@ export function actionTow(g: Game) {
             g.rail.trains.some((t) => {
               const l = g.rail.lines[t.line];
               if (!l) return false;
-              const p = railPoint(l, t.s, t.dir);
+              const p = railPoint(l, t.s);
               if (p.y < -0.2) return false;
               const dx = x - p.x,
                 dz = z - p.z,

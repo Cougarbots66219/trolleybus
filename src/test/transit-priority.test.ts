@@ -18,6 +18,7 @@ import {
   signalState,
   movementState,
   pedestrianState,
+  lightAhead,
 } from "@/game/sim/signals";
 import { GRID_AVENUES, GRID_STREETS } from "@/game/sim/routes";
 import { createRail, requestRailPriority, railPoint } from "@/game/sim/rail";
@@ -29,23 +30,32 @@ const base = signalOffset(x, z);
 describe("transit signal priority", () => {
   it("requests safe priority for player and automatic surface trams on both axes", () => {
     for (const line of [0, 1])
-      for (const player of [true, false])
-        for (const dir of [1, -1] as const) {
-          const r = createRail();
-          const l = r.lines[line]!;
-          const t = r.trains.find((train) => train.line === line && train.dir === dir)!;
-          const cross = (l.avenue ? STREETS : AVENUES).find((road) => {
-            const s = road.c - l.start - dir * (road.w / 2 + 30);
-            return s > 50 && s < l.length * 0.25;
-          })!;
-          t.s = cross.c - l.start - dir * (cross.w / 2 + 30);
+      for (const player of [true, false]) {
+        const r = createRail();
+        const l = r.lines[line]!;
+        // Both directions and, on line K, both roads: try every surface stop's approach.
+        let checked = 0;
+        for (const stop of l.stations) {
+          if (stop.underground) continue;
+          const t = r.trains.find((train) => train.line === line)!;
+          t.s = stop.s;
+          t.doors = false;
           r.trains = [t];
           r.player = player ? 0 : null;
-          const cx = l.avenue ? l.c : cross.c,
-            cz = l.avenue ? cross.c : l.c;
+          const here = railPoint(l, t.s);
+          const ahead = lightAhead(
+            here.x,
+            here.z,
+            Math.sin(here.heading),
+            Math.cos(here.heading),
+            0,
+          );
+          if (!ahead?.crossing || ahead.dist >= 100) continue;
+          const avenue = Math.abs(Math.cos(here.heading)) > 0.5;
+          const { x: cx, z: cz } = ahead.crossing;
           const clock =
             SIGNAL_CYCLE +
-            (l.avenue ? VEHICLE_HALF : 0) +
+            (avenue ? VEHICLE_HALF : 0) +
             LEFT_TIME +
             CLEAR_TIME +
             7 -
@@ -59,8 +69,27 @@ describe("transit signal priority", () => {
             expect(movementState(clock + elapsed, cx, cz, false, false, p)).toBe(RED);
           }
           stepTransitPriority(p, clock + 18);
-          expect(movementState(clock + 18, cx, cz, l.avenue, false, p)).toBe(GREEN);
+          expect(movementState(clock + 18, cx, cz, avenue, false, p)).toBe(GREEN);
+          checked++;
         }
+        expect(checked).toBeGreaterThan(3);
+      }
+  });
+  it("still serves the cross street and the walk when a vehicle keeps requesting priority", () => {
+    const p = createTransitPriority();
+    let cross = 0,
+      walk = 0,
+      own = 0;
+    for (let clock = 0; clock < 3 * SIGNAL_CYCLE; clock += 0.05) {
+      stepTransitPriority(p, clock);
+      requestTransitPriority(p, clock, x, z, true);
+      if (movementState(clock, x, z, false, false, p) === GREEN) cross += 0.05;
+      if (movementState(clock, x, z, true, false, p) === GREEN) own += 0.05;
+      if (pedestrianState(clock, signalOffset(x, z, p)) === GREEN) walk += 0.05;
+    }
+    expect(cross).toBeGreaterThan(2 * 10);
+    expect(walk).toBeGreaterThan(2 * 20);
+    expect(own).toBeGreaterThan(cross);
   });
   it("does not request street priority for underground, door-service or completed trams", () => {
     for (const state of ["underground", "doors", "complete"]) {
@@ -68,10 +97,10 @@ describe("transit signal priority", () => {
         t = r.trains[0]!,
         l = r.lines[0]!;
       r.trains = [t];
-      if (state === "underground") t.s = l.length / 2;
+      t.s = l.stations.find((s) => s.underground === (state === "underground"))!.s - 60;
       if (state === "doors") t.doors = true;
       if (state === "complete") t.complete = true;
-      if (state === "underground") expect(railPoint(l, t.s, t.dir).y).toBeLessThan(-0.2);
+      if (state === "underground") expect(railPoint(l, t.s).y).toBeLessThan(-0.2);
       const p = createTransitPriority();
       requestRailPriority(r, p, 1);
       expect(p.entries.size).toBe(0);

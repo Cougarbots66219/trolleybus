@@ -1,7 +1,8 @@
 # Model credits
 
-Current tram: original five-section light-rail design created for this game in code, with independently positioned bodies, flexible bellows and sliding doors. No geometry, textures or reference images from the withdrawn Sydney L1 model are used.
+Tram: "[Gmod] SW Tf/m Caf Urbos 300 A12EG" (https://skfb.ly/pOCQI) by f8w 💜📺 Mariah Arts, licensed under Creative Commons Attribution 4.0 (http://creativecommons.org/licenses/by/4.0/). Supplied by the game's owner.
+Changes made for this game: converted from FBX, shortened from seven bodies to five, cut at the gangways into separately posed bodies, interior removed, windows made opaque, right-hand door leaves separated, textures and geometry compressed. Prepared file: `caf-urbos-tram.glb`.
 
-Previously used electric double-ended train: Kenney Train Kit, CC0.
-Source and license: https://opengameart.org/content/train-kit
-Hosted model source: https://github.com/shorepine/kenney/blob/main/3d/train/train-electric-double-b.glb
+Not used: the Sydney L1 Inner West model the owner withdrew (NoAI licence).
+
+Traffic cars: Kenney Car Kit, CC0.

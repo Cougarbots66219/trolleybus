@@ -4,7 +4,7 @@ import { Camera, DoorOpen, Zap } from "lucide-react";
 import { GearSelector, Hold, panel } from "./Hud";
 import { Minimap } from "./Minimap";
 import { distanceLabel, speedUnit, speedValue } from "../sim/units";
-import { driveTrain, trainDoors, railHeight } from "../sim/rail";
+import { continueTrain, driveTrain, railDestination, trainDoors, railHeight } from "../sim/rail";
 import { createGame } from "../sim/game";
 export function RailHud() {
   const ui = useUi();
@@ -38,18 +38,12 @@ export function RailHud() {
             <button
               className={button}
               onClick={() => {
-                if (t.complete) {
-                  t.dir = t.dir === 1 ? -1 : 1;
-                  t.next = t.dir === 1 ? 1 : l.stations.length - 2;
-                  t.complete = false;
-                  t.gear = 1;
-                  t.served = 0;
-                }
+                continueTrain(g.rail);
                 g.phase = "driving";
                 setUi({ paused: false });
               }}
             >
-              {t.complete ? "Continue return trip" : "Resume train"}
+              {t.complete ? "Continue round the loop" : "Resume train"}
             </button>
             <button className={button} onClick={back}>
               Choose vehicle
@@ -61,7 +55,7 @@ export function RailHud() {
   const distance = Math.abs((st?.s ?? t.s) - t.s);
   const atStation = distance <= 6;
   const underground = railHeight(l, t.s) < -0.2;
-  const destination = l.stations[t.dir === 1 ? l.stations.length - 1 : 0]?.name ?? "Terminal";
+  const destination = railDestination(l, t);
   return (
     <div className="pointer-events-none absolute inset-0 font-sans">
       <div className="absolute left-3 top-3 flex max-w-[calc(100vw-17rem)] flex-col gap-2 sm:left-4 sm:top-4">
@@ -160,7 +154,7 @@ export function RailHud() {
         className={`${panel} absolute bottom-3 right-3 w-44 p-3 sm:bottom-4 sm:right-4 sm:w-56 sm:p-4`}
       >
         <div className="font-mono text-3xl font-semibold text-primary">
-          {t.served}/{l.stations.length - 1}
+          {t.served}/{t.goal}
         </div>
         <div className="mt-1 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
           Stations served
@@ -172,7 +166,7 @@ export function RailHud() {
           <br />
           Space: emergency brake
           <br />
-          F: doors · C: camera · Esc: pause
+          F: doors · C: camera (cab, rear cab, roof, overhead, outside) · Esc: pause
           <br />
           Automatic trains continue on both lines.
         </p>
