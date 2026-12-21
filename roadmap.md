@@ -106,3 +106,4 @@
 - [x] Clear the reproduced transit-center deadlock and verify it in the running game
 - [x] Prevent towing into another vehicle and verify occupied landing spots
 - [x] Cars steer round the open tram ramps and the trolleybus cannot drive into them — tested; bus checked in the running game
+- [x] Tunnel shell meets underground station end walls with no gap — checked in the running game on J and K

@@ -99,9 +99,19 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
         );
       }
     };
+    // The tunnel shell must meet each station's end wall exactly: neither poke into the hall nor stop short.
+    const hallEnds = line.stations
+      .filter((st) => st.underground)
+      .flatMap((st) =>
+        [-line.length, 0, line.length].flatMap((turn) => [
+          st.s + turn - RAIL_STATION_HALF_LENGTH,
+          st.s + turn + RAIL_STATION_HALF_LENGTH,
+        ]),
+      );
     let s = from;
     while (s < to) {
-      const end = Math.min(to, s + (railCurve(line, s) || railCurve(line, s + 5) ? 2 : 5)),
+      const step = Math.min(to, s + (railCurve(line, s) || railCurve(line, s + 5) ? 2 : 5)),
+        end = hallEnds.reduce((e, at) => (at > s + 1e-6 && at < e ? at : e), step),
         mid = (s + end) / 2,
         y = railHeight(line, mid),
         len = end - s;
@@ -122,11 +132,11 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
             localBox(5, mid, C - 3.37, 2.1, 0.13, 0.16, len);
             for (const h of [1.5, 1.65, 1.8]) localBox(5, mid, C - 3.465, h, 0.045, 0.045, len);
           }
-          if (Math.round(s) % 10 === 0) {
+          if (Math.ceil(s / 10) !== Math.ceil(end / 10)) {
             if (enclosed) arch(mid, 0.12, true);
             localBox(5, mid, C - 3.42, wallHeight / 2 - 0.1, 0.12, wallHeight - 0.2, 0.12);
           }
-          if (Math.round(s) % 20 === 0 && wallHeight > 3.2) {
+          if (Math.ceil(s / 20) !== Math.ceil(end / 20) && wallHeight > 3.2) {
             localBox(5, mid, C - 3.35, 3.05, 0.25, 0.22, 1.5);
             localBox(2, mid, C - 3.283, 2.98, 0.22, 0.08, 1.25);
           }
