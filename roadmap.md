@@ -1,7 +1,7 @@
 # Roadmap
 
 - [x] Lower the cab camera for overhead stoplight visibility
-- [ ] Make the arrow above an optional stop red and check required stops keep their normal color
+- [x] Make the arrow above an optional stop red and check required stops keep their normal color
 
 - [x] Stop signs at side-street crossings (bus route goes through), stoplights only where routes meet or turn
 - [x] Sidewalk bulge-outs at stops and stop-sign corners
