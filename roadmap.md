@@ -1,6 +1,6 @@
 # Roadmap
 
-- [ ] Match tram passenger/fare earnings to the bus — collect the same fare on boarding and check the display and summary
+- [x] Match tram passenger/fare earnings to the bus — $2.90 per boarding passenger; earnings display and pause summary checked live; all game tests pass
 
 - [x] Fix tram tunnel entrances: no cars or crossing streets over the open ramp, no holes in the street above the tunnel — ramps now fit between crossing streets; checked live on both lines
 - [x] Add turning loops at both ends of each tram line — block loops at all four ends; tests and live views
