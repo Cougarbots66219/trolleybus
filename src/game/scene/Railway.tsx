@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { TramModel } from "./TramModel";
 import { RailWires } from "./RailWires";
-import { railPoint, railHeight, type RailLine } from "../sim/rail";
+import { railPoint, railHeight, railStationLayout, type RailLine } from "../sim/rail";
 import { getGame, getUi } from "../store";
 import { viewRange } from "../view";
 function concreteFinish(shader: THREE.WebGLProgramParametersWithUniforms) {
@@ -186,7 +186,7 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
   );
 }
 function Station({ line, s, name }: { line: RailLine; s: number; name: string }) {
-  const p = railPoint(line, s, 1);
+  const p = railStationLayout(line, s);
   const root = useRef<THREE.Group>(null);
   const texture = useMemo(() => {
     const c = document.createElement("canvas");
@@ -212,14 +212,16 @@ function Station({ line, s, name }: { line: RailLine; s: number; name: string })
   return (
     <group
       ref={root}
-      position={[line.avenue ? line.c : p.x, p.y, line.avenue ? p.z : line.c]}
+      position={[p.x, p.y, p.z]}
       rotation-y={line.avenue ? 0 : Math.PI / 2}
       name="Rail station"
     >
-      <mesh position={[0, 0.16, 0]}>
-        <boxGeometry args={[0.8, 0.3, 26]} />
-        <meshStandardMaterial color="#e0be66" />
-      </mesh>
+      {p.underground && (
+        <mesh position={[0, 0.16, 0]} name="Underground rail platform">
+          <boxGeometry args={[0.8, 0.3, 26]} />
+          <meshStandardMaterial color="#e0be66" />
+        </mesh>
+      )}
       <mesh position={[0, 2.3, 0]}>
         <boxGeometry args={[0.1, 4.6, 0.1]} />
         <meshStandardMaterial color="#354b51" />

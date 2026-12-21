@@ -5,6 +5,7 @@ import {
   railHeight,
   railPoint,
   railContactPoint,
+  railStationLayout,
   RAIL_CONTACT_HEIGHT,
   railBodyPose,
   TRAIN_LENGTH,
@@ -13,8 +14,32 @@ import {
   trainDoors,
   selectTrainGear,
 } from "@/game/sim/rail";
+import { AVENUES, STREETS } from "@/game/sim/world";
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 describe("mixed rail service", () => {
+  it("keeps street stop signs outside traffic lanes and crossing streets, without raised platforms", () => {
+    for (const line of createRail().lines) {
+      const road = (line.avenue ? AVENUES : STREETS).find((r) => r.c === line.c)!;
+      for (const station of line.stations) {
+        const p = railStationLayout(line, station.s);
+        if (railHeight(line, station.s) < -0.2) continue;
+        expect(p.underground).toBe(false);
+        expect(Math.abs((line.avenue ? p.x : p.z) - line.c) - 0.06).toBeGreaterThan(road.w / 2);
+        for (const crossing of line.avenue ? STREETS : AVENUES)
+          expect(Math.abs((line.avenue ? p.z : p.x) - crossing.c) - 2).toBeGreaterThan(
+            crossing.w / 2,
+          );
+      }
+    }
+  });
+  it("preserves underground station platforms between the tracks", () => {
+    for (const line of createRail().lines) {
+      const p = railStationLayout(line, line.length / 2);
+      expect(p.underground).toBe(true);
+      expect(line.avenue ? p.x : p.z).toBe(line.c);
+      expect(p.y).toBe(railHeight(line, line.length / 2));
+    }
+  });
   it("keeps overhead contact wires over both track lanes on the street, ramps and underground", () => {
     for (const line of createRail().lines)
       for (const dir of [1, -1] as const)

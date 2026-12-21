@@ -1,6 +1,6 @@
 // Shared track, station and train rules; no rendering dependencies.
 import type { BusInput } from "./bus";
-import { BOUNDS, type Box } from "./world";
+import { AVENUES, STREETS, BOUNDS, type Box } from "./world";
 import { NAMED_AVENUES, NAMED_STREETS, crossStreets } from "./streets";
 import { GREEN, lightAhead, requestTransitPriority, type TransitPriority } from "./signals";
 
@@ -100,6 +100,24 @@ export function railPoint(l: RailLine, s: number, dir: 1 | -1) {
 export function railContactPoint(l: RailLine, s: number, dir: 1 | -1) {
   const p = railPoint(l, s, dir);
   return { ...p, y: p.y + RAIL_CONTACT_HEIGHT };
+}
+/** Street stops have no raised median: signs belong beyond both road kerbs. */
+export function railStationLayout(l: RailLine, s: number) {
+  const y = railHeight(l, s);
+  const underground = y < -0.2;
+  let along = l.start + s;
+  let across = l.c;
+  if (!underground) {
+    const road = (l.avenue ? AVENUES : STREETS).find((r) => Math.abs(r.c - l.c) < 0.01);
+    across += (road?.w ?? 24) / 2 + 0.7;
+    // The four-metre sign must also clear any intersecting street.
+    for (const crossing of l.avenue ? STREETS : AVENUES) {
+      const clearance = crossing.w / 2 + 3;
+      if (Math.abs(along - crossing.c) < clearance)
+        along = crossing.c + (along < crossing.c ? -clearance : clearance);
+    }
+  }
+  return { x: l.avenue ? across : along, z: l.avenue ? along : across, y, underground };
 }
 /** Each articulated body follows its own track tangent, including ramp transitions. */
 export function railBodyPose(l: RailLine, s: number, dir: 1 | -1, offset: number, length: number) {
