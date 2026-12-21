@@ -944,6 +944,7 @@ const GEAR_NAME = { "-1": "R: reverse", "0": "N: neutral", "1": "D: drive" } as 
 /** Moves the gear selector; the bus must be stopped. */
 export function actionGear(g: Game, gear: Gear) {
   if (g.mode === "train") {
+    if (gear === g.rail.trains[g.rail.player ?? -1]?.gear) return;
     if (selectTrainGear(g.rail, gear)) say(g, `Gear ${GEAR_NAME[`${gear}`]}`, "info", 2);
     else say(g, "Stop the tram before changing gear.", "bad", 3);
     return;

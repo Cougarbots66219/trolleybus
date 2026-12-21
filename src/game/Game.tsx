@@ -114,16 +114,16 @@ function useKeyboard() {
       if (e.code === "KeyQ") actionSignal(g, -1);
       if (e.code === "KeyE") actionSignal(g, 1);
       if (e.code === "KeyF") actionDoors(g);
-      if (g.mode === "train") return;
-      if (e.code === "KeyR") actionRestring(g);
-      if (e.code === "KeyP") actionPoles(g);
-      if (e.code === "KeyT") actionTow(g);
-      if (e.code === "KeyV") actionDewire(g);
       if (e.code === "KeyZ") actionShift(g, -1);
       if (e.code === "KeyX") actionShift(g, 1);
       if (e.code === "Digit1") actionGear(g, -1);
       if (e.code === "Digit2") actionGear(g, 0);
       if (e.code === "Digit3") actionGear(g, 1);
+      if (g.mode === "train") return;
+      if (e.code === "KeyR") actionRestring(g);
+      if (e.code === "KeyP") actionPoles(g);
+      if (e.code === "KeyT") actionTow(g);
+      if (e.code === "KeyV") actionDewire(g);
     };
     const up = (e: KeyboardEvent) => {
       held.delete(e.code);
