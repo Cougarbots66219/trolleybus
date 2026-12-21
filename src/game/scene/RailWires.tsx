@@ -52,9 +52,13 @@ export function RailWires({ line, from, to }: { line: RailLine; from: number; to
           rod(1, p, point(s, dir, 0.1), 0.04);
         }
       } else {
-        for (const side of [-15, 15]) rod(1, across(s, side, 0.1), across(s, side, 6.45), 0.095);
-        rod(1, across(s, -15, 6.35), across(s, 15, 6.35), 0.04);
-        for (const dir of [1, -1] as const) rod(1, point(s, dir, 1.69), point(s, dir, 0.1), 0.03);
+        // One median mast carries both tracks, leaving the roadside clear.
+        rod(1, across(s, 0, 0.1), across(s, 0, 6.45), 0.095);
+        for (const dir of [1, -1] as const) {
+          rod(1, across(s, 0, 6.35), point(s, dir, 0.7), 0.045);
+          rod(1, across(s, 0, 5.8), point(s, dir, 0.7), 0.03);
+          rod(1, point(s, dir, 0.7), point(s, dir, 0.1), 0.04);
+        }
       }
     }
     return bins.map((parts) => {
