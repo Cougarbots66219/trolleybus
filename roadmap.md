@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Match tram passenger/fare earnings to the bus — collect the same fare on boarding and check the display and summary
+
 - [x] Fix tram tunnel entrances: no cars or crossing streets over the open ramp, no holes in the street above the tunnel — ramps now fit between crossing streets; checked live on both lines
 - [x] Add turning loops at both ends of each tram line — block loops at all four ends; tests and live views
 - [x] Make line K longer by turning onto another road at its end — turns from Columbus Av onto Bleecker St; tested

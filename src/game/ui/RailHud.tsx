@@ -42,6 +42,10 @@ export function RailHud() {
           <p className="my-4">
             {l.id} {l.name} · {t.served} stations served · {t.carried} passengers carried
           </p>
+          <p className="mb-4 font-mono text-3xl font-semibold text-success">
+            ${t.earnings.toFixed(2)}
+            <span className="ml-2 font-sans text-sm text-muted-foreground">Earnings</span>
+          </p>
           <div className="flex flex-wrap gap-3">
             <button
               className={button}
@@ -172,11 +176,21 @@ export function RailHud() {
       <div
         className={`${panel} absolute bottom-3 right-3 w-44 p-3 sm:bottom-4 sm:right-4 sm:w-56 sm:p-4`}
       >
-        <div className="font-mono text-3xl font-semibold text-primary">
-          {t.served}/{t.goal}
+        <div className="font-mono text-3xl font-semibold tabular-nums leading-none text-success">
+          ${t.earnings.toFixed(2)}
         </div>
         <div className="mt-1 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-          Stations served
+          Shift earnings
+        </div>
+        <div className="mt-3 flex items-center justify-between text-sm">
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            <Users className="h-4 w-4" /> On board
+          </span>
+          <span className="font-mono font-semibold">{t.passengers}/{TRAM_CAPACITY}</span>
+        </div>
+        <div className="mt-1.5 flex items-center justify-between text-sm">
+          <span className="text-muted-foreground">Stops</span>
+          <span className="font-mono font-semibold">{t.served}/{t.goal}</span>
         </div>
         <div className="mt-1 font-mono text-sm">{t.carried} passengers carried</div>
         <p className="mt-3 text-xs text-muted-foreground">

@@ -71,7 +71,8 @@ import {
 
 export type { Line, Stop } from "./lines";
 
-export const FARE = 2.9;
+import { FARE } from "./fares";
+export { FARE } from "./fares";
 export const CAPACITY = 60;
 export const ON_TIME_BONUS = 8;
 export const PERFECT_STOP_BONUS = 5;
@@ -748,6 +749,8 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   g.clock += dt;
   stepTransitPriority(g.priority, g.clock);
   requestRailPriority(g.rail, g.priority, g.clock);
+  const playerTrain = g.mode === "train" ? g.rail.trains[g.rail.player ?? -1] : undefined;
+  const carriedBefore = playerTrain?.carried ?? 0;
   stepRail(
     g.rail,
     g.phase === "driving" && g.mode === "train"
@@ -760,6 +763,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   );
   if (g.mode === "train") {
     const t = g.rail.trains[g.rail.player ?? -1];
+    for (let n = carriedBefore; n < (t?.carried ?? carriedBefore); n++) g.fx.push("fare");
     if (t?.complete) g.phase = "summary";
   }
   const b = g.bus;

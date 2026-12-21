@@ -2,6 +2,7 @@
 // Each line is one closed circuit: out along a road, round a block at the far end,
 // back beside the outbound track and round another block at the near end.
 import type { BusInput } from "./bus";
+import { FARE } from "./fares";
 import { AVENUES, STREETS, type Box } from "./world";
 import { crossStreets } from "./streets";
 import { railCorners, railRoad } from "./rail-plan";
@@ -62,6 +63,8 @@ export interface Train {
   passengers: number;
   /** Everyone who has boarded this tram since it set off. */
   carried: number;
+  /** Fares collected from passengers boarding this tram. */
+  earnings: number;
   /** Still to get off, then still to get on, while the doors are open. */
   toAlight: number;
   toBoard: number;
@@ -415,6 +418,7 @@ function newTrain(l: RailLine, line: number, start: number, goal: number): Train
     complete: false,
     passengers: 0,
     carried: 0,
+    earnings: 0,
     toAlight: 0,
     toBoard: 0,
     boardTimer: 0,
@@ -735,6 +739,7 @@ export function stepRail(
             at.waiting--;
             t.passengers++;
             t.carried++;
+            t.earnings = Math.round((t.earnings + FARE) * 100) / 100;
           }
         }
       }
