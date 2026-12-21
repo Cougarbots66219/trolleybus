@@ -1,6 +1,7 @@
 // Directed lane graph used for the overhead wires, for traffic and for route guidance.
 // Pure TypeScript: no React, no three.js.
 import type { RoadSpec } from "./world";
+import { roadConnectionOpen } from "./road-closures";
 
 export type Kind = "lane" | "straight" | "left" | "right";
 
@@ -135,7 +136,10 @@ export function buildNetwork(
   const entry: (NetNode | null)[][][] = [];
   const exit: (NetNode | null)[][][] = [];
   const inside = (i: number, j: number) => i >= 0 && i < nA && j >= 0 && j < nS;
-  const joined = (i: number, j: number, i2: number, j2: number) => inside(i, j) && inside(i2, j2) && (!linked || linked(i, j, i2, j2));
+  const joined = (i: number, j: number, i2: number, j2: number) =>
+    inside(i, j) && inside(i2, j2) &&
+    roadConnectionOpen(avenues[i]!.c, streets[j]!.c, avenues[i2]!.c, streets[j2]!.c) &&
+    (!linked || linked(i, j, i2, j2));
 
   for (let i = 0; i < nA; i++) {
     entry.push([]);

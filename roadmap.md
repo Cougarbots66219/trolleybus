@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Move elevated railway pylons out of driving lanes and intersections, and make them solid — median placement, crosswalk clearance, four-direction collision and adjacent-lane tests; live bus stopped at a pier
+- [x] Close through access at 18th and Broadway and replace the road under J between 18th and Liberty with a railway reserve — traffic links removed, bus collision tested and reserve seen live
+- [x] Close Liberty through access at Broadway too — extended reserve and barriers; live bus stops at Liberty's closed end
+
 - [x] Extend K northwest and J southwest/northeast, preserving continuous circuits and transit-center calls — route reach, circuit continuity and terminal calls tested
 - [x] Add a supported elevated section on southwest J — viaduct, grades, overhead wires, level boarding and traffic clearance tested
 - [x] Add shared underground Grand Central for J and K in the city center — two separated track levels, four right-side platforms, J/K signs and shared underground concourse; station rules tested

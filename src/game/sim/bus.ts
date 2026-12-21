@@ -2,12 +2,19 @@
 // Pure TypeScript: no React, no three.js. Units: metres, seconds, radians.
 import { type Network, type Sample, pointAt } from "./network";
 import { BOUNDS, OBSTACLES, type Box } from "./world";
-import { railElevatedApproaches, railTrenches } from "./rail";
+import { railElevatedApproaches, railTrenches, railViaductPiers } from "./rail";
+import { ROAD_CLOSURES } from "./road-closures";
 
 let solidBoxes: Box[] | null = null;
 /** Buildings, hall walls and the open tram ramps: nothing a bus may drive into. */
 const solid = () =>
-  (solidBoxes ??= [...(OBSTACLES as Box[]), ...railTrenches(), ...railElevatedApproaches()]);
+  (solidBoxes ??= [
+    ...(OBSTACLES as Box[]),
+    ...railTrenches(),
+    ...railElevatedApproaches(),
+    ...railViaductPiers(),
+    ...ROAD_CLOSURES,
+  ]);
 
 // ---- vehicle -------------------------------------------------------------
 export const WHEELBASE = 7.24;

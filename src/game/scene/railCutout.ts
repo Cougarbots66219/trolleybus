@@ -1,6 +1,7 @@
 import type * as THREE from "three";
 import { railPortals } from "../sim/rail";
 import { getGame } from "../store";
+import { ROAD_CLOSURES } from "../sim/road-closures";
 
 /** Surface paint must share the city's open-trench cutouts. */
 export function cutRailTrenches(shader: THREE.WebGLProgramParametersWithUniforms) {
@@ -13,7 +14,7 @@ export function cutRailTrenches(shader: THREE.WebGLProgramParametersWithUniforms
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <clipping_planes_fragment>",
     "#include <clipping_planes_fragment>\n" +
-      railPortals(getGame().rail.lines)
+      [...railPortals(getGame().rail.lines), ...ROAD_CLOSURES]
         .map(
           (b) =>
             `if(vRailSurface.x>${b.minX} && vRailSurface.x<${b.maxX} && vRailSurface.z>${b.minZ} && vRailSurface.z<${b.maxZ}) discard;`,

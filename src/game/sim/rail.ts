@@ -739,6 +739,41 @@ export function railElevatedApproaches(): Box[] {
   }
   return elevatedApproaches;
 }
+/** Bridge piers stand on the median between crossings, never on a turning arc or crosswalk. */
+export function railViaductSupports(l: RailLine): { s: number; box: Box }[] {
+  const supports: { s: number; box: Box }[] = [];
+  for (let target = 0; target < l.length; target += 35) {
+    for (let d = 0; d <= 18; d += 2) {
+      let found = false;
+      for (const s of d ? [mod(target + d, l.length), mod(target - d, l.length)] : [target]) {
+        if (railHeight(l, s) <= 5 || railCurve(l, s)) continue;
+        const p = railOffset(l, s, -RAIL_OFFSET);
+        const alongAvenue = Math.abs(Math.cos(p.heading)) > 0.9;
+        const ownRoad = (alongAvenue ? AVENUES : STREETS).find(
+          (r) => Math.abs((alongAvenue ? p.x : p.z) - r.c) < 0.1,
+        );
+        if (!ownRoad || inCrossing(p.x, p.z, 3)) continue;
+        const hx = alongAvenue ? 0.425 : 0.6,
+          hz = alongAvenue ? 0.6 : 0.425;
+        const box = { minX: p.x - hx, maxX: p.x + hx, minZ: p.z - hz, maxZ: p.z + hz };
+        if (supports.some((o) => Math.hypot(o.box.minX - box.minX, o.box.minZ - box.minZ) < 15))
+          continue;
+        supports.push({ s, box });
+        found = true;
+        break;
+      }
+      if (found) break;
+    }
+  }
+  return supports;
+}
+let viaductPiers: Box[] | null = null;
+/** Same pier footprints as the scene, used for solid road-vehicle collisions. */
+export function railViaductPiers(): Box[] {
+  return (viaductPiers ??= createRail().lines.flatMap((l) =>
+    railViaductSupports(l).map((p) => p.box),
+  ));
+}
 let keepOut: Box[] | null = null;
 /** Everything road traffic steers round: the open ramps and the transit-only lanes at street stops. */
 export function railKeepOut(): Box[] {

@@ -10,6 +10,7 @@ import {
   railCurve,
   railStationAt,
   railTunnelEnclosed,
+  railViaductSupports,
   RAIL_BOARDING_HEIGHT,
   RAIL_OFFSET,
   RAIL_PLATFORM_CROWD,
@@ -55,6 +56,7 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
       h: number,
       length: number,
       roll = 0,
+      followGrade = true,
     ) => {
       const p = railPoint(line, s);
       const pitch = Math.atan(railHeight(line, s + 0.5) - railHeight(line, s - 0.5));
@@ -76,12 +78,18 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
         b.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
       }
       b.rotateZ(roll);
-      b.rotateX(-pitch);
+      if (followGrade) b.rotateX(-pitch);
       b.rotateY(p.heading);
       b.translate(p.x + Math.cos(p.heading) * left, p.y + height, p.z - Math.sin(p.heading) * left);
       parts[material]?.push(b);
     };
     const C = RAIL_OFFSET;
+    for (const pier of railViaductSupports(line)) {
+      if (pier.s < from || pier.s >= to) continue;
+      const ground = RAIL_SURFACE - railHeight(line, pier.s);
+      localBox(1, pier.s, C, (ground - 0.65) / 2, 0.85, -ground - 0.65, 1.2, 0, false);
+      localBox(1, pier.s, C - 2.5, -0.85, 5, 0.3, 1.5);
+    }
     const arch = (s: number, length: number, rib: boolean) => {
       for (let k = 8; k < 16; k++) {
         const a = (k * Math.PI) / 16,
@@ -142,11 +150,6 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
         }
         for (let sleeper = s + 0.3; sleeper < end; sleeper += 0.75)
           localBox(3, sleeper, 0, -0.055, 2.05, 0.13, 0.22);
-        if (y > 5 && Math.ceil(s / 35) !== Math.ceil(end / 35)) {
-          const ground = RAIL_SURFACE - y;
-          localBox(1, mid, C, (ground - 0.65) / 2, 0.85, -ground - 0.65, 1.2);
-          localBox(1, mid, C - 2.5, -0.85, 5, 0.3, 1.5);
-        }
       }
       if (y < RAIL_SURFACE - 1e-6 || railHeight(line, end) < RAIL_SURFACE - 1e-6) {
         localBox(4, mid, C - 1.75, -0.3, 3.5, 0.4, len + 0.03);

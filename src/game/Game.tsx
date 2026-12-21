@@ -12,6 +12,7 @@ import { BusView } from "./scene/BusView";
 import { CameraRig } from "./scene/CameraRig";
 import { Depot } from "./scene/Depot";
 import { Railway } from "./scene/Railway";
+import { RoadClosures } from "./scene/RoadClosures";
 import { RailHud } from "./ui/RailHud";
 import { City } from "./scene/City";
 import { Rain, Sparks, StopsLayer, TrafficView } from "./scene/Extras";
@@ -177,6 +178,7 @@ export default function Game() {
           <BusLanes net={net} />
           <BikeLanes />
           <RoadMarkings />
+          <RoadClosures />
           <Bulbs />
           <TransitCenter />
           <Depot />

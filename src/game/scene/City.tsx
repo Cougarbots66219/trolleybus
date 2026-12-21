@@ -9,6 +9,7 @@ import { TILES_X, TILES_Z, TILE_H, TILE_W, TERMINAL_SITES } from "../sim/world";
 import { getGame, setUi, useUi } from "../store";
 import { terminalAccessAreas } from "../sim/terminal";
 import { railPortals, railTunnelBoxes } from "../sim/rail";
+import { ROAD_CLOSURES } from "../sim/road-closures";
 import { viewRange } from "../view";
 import { isOriginalCityPaint } from "./cityVisibility";
 
@@ -32,6 +33,9 @@ function cutTerminal(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]) {
       ].map((s) => [s, "&& vTerminalWorld.y > -0.05"] as const),
       // Open ramps clear everything; the roofed tunnel clears only what is buried below the street.
       ...railPortals(getGame().rail.lines).map((s) => [s, ""] as const),
+      ...ROAD_CLOSURES.map(
+        (s) => [s, "&& vTerminalWorld.y < 0.5 && vTerminalWorld.y > -0.3"] as const,
+      ),
       ...railTunnelBoxes(getGame().rail.lines).map(
         (s) => [s, "&& vTerminalWorld.y < -0.3"] as const,
       ),
@@ -70,7 +74,7 @@ function makeTile(source: THREE.Object3D, ix: number, iz: number, aniso: number)
       c.clippingPlanes = planes;
       // Clear this one redeveloped block in world space, including joined model meshes.
       c.onBeforeCompile = cutTerminal;
-      c.customProgramCacheKey = () => "terminal-rail-clearing-v6";
+      c.customProgramCacheKey = () => "terminal-rail-clearing-v7";
       const std = c as THREE.MeshStandardMaterial;
       for (const tex of [std.map, std.normalMap, std.roughnessMap]) if (tex) tex.anisotropy = aniso;
       cache.set(m, c);
