@@ -5,6 +5,8 @@ import {
   railHeight,
   railPoint,
   railContactPoint,
+  railWireSupports,
+  RAIL_MAST_CLEARANCE,
   railStationLayout,
   railTunnelEnclosed,
   RAIL_BOARDING_HEIGHT,
@@ -72,6 +74,21 @@ describe("mixed rail service", () => {
       expect(p.underground).toBe(true);
       expect(line.avenue ? p.x : p.z).toBe(line.c);
       expect(p.y).toBe(railHeight(line, line.length / 2));
+    }
+  });
+  it("keeps median wire masts out of every crossing street", () => {
+    for (const l of createRail().lines) {
+      const supports = railWireSupports(l);
+      const surface = supports.filter((p) => !p.underground);
+      expect(surface.length).toBeGreaterThan(20);
+      for (const p of surface)
+        for (const crossing of l.avenue ? STREETS : AVENUES)
+          expect(Math.abs(l.start + p.s - crossing.c)).toBeGreaterThanOrEqual(
+            crossing.w / 2 + RAIL_MAST_CLEARANCE - 1e-6,
+          );
+      // Wires still get a support at least every 60 m across the widest crossing.
+      for (let i = 1; i < supports.length; i++)
+        expect(supports[i]!.s - supports[i - 1]!.s).toBeLessThanOrEqual(60);
     }
   });
   it("keeps overhead contact wires over both track lanes on the street, ramps and underground", () => {

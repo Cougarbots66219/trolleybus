@@ -39,6 +39,8 @@ export function railTunnelEnclosed(l: RailLine, s: number) {
   return railHeight(l, s) + 5.95 < -0.05;
 }
 export const RAIL_OFFSET = 1.85;
+/** Gap kept between a median wire mast and the kerb line of a crossing street. */
+export const RAIL_MAST_CLEARANCE = 2;
 export const RAIL_ACCEL = 1.1;
 export const RAIL_BRAKE = 1.8;
 export function createRail(): Rail {
@@ -113,6 +115,27 @@ export function railPoint(l: RailLine, s: number, dir: 1 | -1) {
 export function railContactPoint(l: RailLine, s: number, dir: 1 | -1) {
   const p = railPoint(l, s, dir);
   return { ...p, y: p.y + RAIL_CONTACT_HEIGHT };
+}
+/** Where the wire supports stand: about every 25 m, never inside a crossing street. */
+export function railWireSupports(l: RailLine): { s: number; underground: boolean }[] {
+  const seen = new Set<number>();
+  const out: { s: number; underground: boolean }[] = [];
+  for (let grid = 0; grid < l.length; grid += 25) {
+    let s = grid;
+    if (railHeight(l, s) >= -0.2) {
+      for (const crossing of l.avenue ? STREETS : AVENUES) {
+        const clearance = crossing.w / 2 + RAIL_MAST_CLEARANCE;
+        const along = l.start + s;
+        if (Math.abs(along - crossing.c) < clearance)
+          s = crossing.c + (along < crossing.c ? -clearance : clearance) - l.start;
+      }
+    }
+    const key = Math.round(s * 10);
+    if (s < 0 || s > l.length || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ s, underground: railHeight(l, s) < -0.2 });
+  }
+  return out;
 }
 /** Street stops have no raised median: signs belong beyond both road kerbs. */
 export function railStationLayout(l: RailLine, s: number) {

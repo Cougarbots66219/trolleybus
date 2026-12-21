@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { railContactPoint, railHeight, type RailLine } from "../sim/rail";
+import { railContactPoint, railHeight, railWireSupports, type RailLine } from "../sim/rail";
 import { getUi } from "../store";
 import { viewRange } from "../view";
 
@@ -41,8 +41,8 @@ export function RailWires({ line, from, to }: { line: RailLine; from: number; to
         if (s % 10 === 0) rod(0, point(s, dir), point(s, dir, sag(s)), 0.024);
       }
     }
-    for (let s = Math.ceil(from / 25) * 25; s < to; s += 25) {
-      const underground = railHeight(line, s) < -0.2;
+    for (const { s, underground } of railWireSupports(line)) {
+      if (s < from || s >= to) continue;
       if (underground) {
         // Wall-mounted insulated hangers; no poles through the tunnel ceiling.
         for (const dir of [1, -1] as const) {
