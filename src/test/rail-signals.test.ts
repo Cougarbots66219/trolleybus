@@ -19,7 +19,7 @@ import {
 const idle = { throttle: 1, brake: 0, steer: 0, handbrake: false };
 
 describe("tram stoplights", () => {
-  it("lets a tram proceed on yellow exactly as on green, but still stops it on red", () => {
+  it("lets the player proceed on yellow, green or red without automatic braking", () => {
     const r = createRail();
     driveTrain(r, 1);
     const t = r.trains[r.player!]!;
@@ -76,7 +76,7 @@ describe("tram stoplights", () => {
     expect(yellow.travelled).toBeCloseTo(green.travelled, 8);
 
     const red = run(redClock, true, 150);
-    expect(red.speed).toBe(0);
-    expect(red.travelled).toBeLessThan(spot.dist);
+    expect(red.speed).toBeGreaterThan(0);
+    expect(red.travelled).toBeGreaterThan(spot.dist);
   });
 });

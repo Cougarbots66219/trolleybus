@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createGame } from "@/game/sim/game";
 import { BUS_LANE_HALF_WIDTH, isBusLane } from "@/game/sim/buslanes";
 import { pointAt } from "@/game/sim/network";
-import { stepTraffic, recycleTraffic } from "@/game/sim/traffic";
+import { stepTraffic, recycleTraffic, keepOutShift } from "@/game/sim/traffic";
 import { createStreetLife, stepStreetLife } from "@/game/sim/streetlife";
 
 describe("street movement", () => {
@@ -58,7 +58,8 @@ describe("street movement", () => {
       random.mockRestore();
     }
     expect(car.x).toBeLessThan(100000);
-    expect(car.lat).toBe(0);
+    // Recycling resets to this lane's legal offset, which may avoid a tram-only platform lane.
+    expect(car.lat).toBe(keepOutShift(g.traffic.net.edges[car.edge]!, car.s));
   });
 
   it("walkers slow down and pause before turning around, without a heading snap", () => {

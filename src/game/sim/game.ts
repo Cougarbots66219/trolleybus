@@ -764,6 +764,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   if (g.mode === "train") {
     const t = g.rail.trains[g.rail.player ?? -1];
     for (let n = carriedBefore; n < (t?.carried ?? carriedBefore); n++) g.fx.push("fare");
+    for (const violation of t?.violations.splice(0) ?? []) say(g, violation, "bad", 5);
     if (t?.complete) g.phase = "summary";
   }
   const b = g.bus;

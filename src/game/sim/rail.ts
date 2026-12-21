@@ -67,6 +67,10 @@ export interface Train {
   carried: number;
   /** Fares collected from passengers boarding this tram. */
   earnings: number;
+  fines: number;
+  missed: number;
+  violations: string[];
+  collisionActive: boolean;
   /** Still to get off, then still to get on, while the doors are open. */
   toAlight: number;
   toBoard: number;
@@ -388,6 +392,7 @@ export function createRail(): Rail {
         tunnel(true, S("Chambers St"), 16, "Varick Av", "Lenox Av"),
       ],
       double: [
+        { from: [A("Lexington Av"), S("Market St")], to: [A("Columbus Av"), S("Market St")] },
         { from: [A("Columbus Av"), S("Market St")], to: [A("Columbus Av"), S("Chambers St")] },
         { from: [A("Columbus Av"), S("Chambers St")], to: [A("Bowery"), S("Chambers St")] },
         { from: [A("Lenox Av"), S("Bleecker St")], to: [A("Delancey Av"), S("Bleecker St")] },
@@ -395,6 +400,9 @@ export function createRail(): Rail {
       // Market's surface platforms are staggered and its terminal stands beyond the bus driveways.
       // Chambers has facing underground platforms in both directions.
       named: [
+        { x: A("Lexington Av") + o, z: S("Houston St") - 74, h: Math.PI, name: "Lexington Av & Houston St", terminal: false },
+        { x: A("Broadway") - o, z: S("Houston St") + 74, h: 0, name: "Broadway & Houston St", terminal: false },
+        { x: (A("Broadway") + A("Lexington Av")) / 2, z: S("Market St") + o, h: Math.PI / 2, name: "Market St & 5th Av", terminal: false },
         {
           x: A("Columbus Av") + o,
           z: S("Union St"),
@@ -533,7 +541,8 @@ export function createRail(): Rail {
   });
   const trains = lines.flatMap((l, line) => {
     const far = l.stations.findIndex((s) => s.terminal);
-    return [newTrain(l, line, 0, Infinity), newTrain(l, line, far + 1, Infinity)];
+    const start = l.id === "K" ? l.stations.findIndex((s) => s.name === "Market Transit Center" && s.terminal) : 0;
+    return [newTrain(l, line, start, Infinity), newTrain(l, line, far + 1, Infinity)];
   });
   return { lines, trains, player: null };
 }
@@ -559,6 +568,10 @@ function newTrain(l: RailLine, line: number, start: number, goal: number): Train
     passengers: 0,
     carried: 0,
     earnings: 0,
+    fines: 0,
+    missed: 0,
+    violations: [],
+    collisionActive: false,
     toAlight: 0,
     toBoard: 0,
     boardTimer: 0,
@@ -857,7 +870,8 @@ export function driveTrain(r: Rail, line: number) {
     const old = r.trains[r.player];
     if (old) old.goal = Infinity;
   }
-  r.trains[index] = newTrain(l, line, 0, stopsToTerminal(l, 1));
+  const start = l.id === "K" ? l.stations.findIndex((s) => s.name === "Market Transit Center" && s.terminal) : 0;
+  r.trains[index] = newTrain(l, line, start, stopsToTerminal(l, mod(start + 1, l.stations.length)));
   r.player = index;
 }
 /** After a finished trip the same tram carries on round the loop to the other end. */
@@ -868,6 +882,7 @@ export function continueTrain(r: Rail) {
   t.complete = false;
   t.gear = 1;
   t.served = 0;
+  t.missed = 0;
   t.goal = stopsToTerminal(l, t.next);
 }
 export function trainDoors(r: Rail): boolean {
@@ -896,10 +911,18 @@ function advanceStation(t: Train, l: RailLine) {
   t.served++;
   t.dwell = 0;
   t.next = mod(t.next + 1, l.stations.length);
-  if (t.served >= t.goal) {
+  if (t.served + t.missed >= t.goal) {
     t.complete = true;
     t.v = 0;
   }
+}
+
+/** Gentle safety fines; the player's balance cannot become negative. */
+export const TRAM_FINES = { red: 5, missed: 5, collision: 10 };
+function tramFine(t: Train, amount: number, reason: string) {
+  t.fines = Math.round((t.fines + amount) * 100) / 100;
+  t.earnings = Math.max(0, Math.round((t.earnings - amount) * 100) / 100);
+  t.violations.push(`${reason} · $${amount.toFixed(2)} fine`);
 }
 /** Metres to the next curve in the direction of motion; 0 on one. */
 function curveAhead(l: RailLine, s: number, motion: number) {
@@ -962,14 +985,14 @@ export function stepRail(
       motion === -1
         ? 6
         : Math.min(player ? 18 : 14, Math.sqrt(2 * RAIL_BRAKE * Math.max(0, gap - 1)));
-    limit = Math.min(
+    if (!player) limit = Math.min(
       limit,
       Math.sqrt(RAIL_CURVE_SPEED ** 2 + 2 * RAIL_BRAKE * 0.7 * curveAhead(l, t.s, motion)),
     );
     const p = railPoint(l, t.s),
       fx = Math.sin(p.heading) * motion,
       fz = Math.cos(p.heading) * motion;
-    if (p.y > -0.2 && p.y <= RAIL_SURFACE + 0.3) {
+    if (!player && p.y > -0.2 && p.y <= RAIL_SURFACE + 0.3) {
       const light = lightAhead(p.x, p.z, fx, fz, clock, false, priority);
       // Yellow is a warning to proceed with care; only a red light brakes the tram.
       if (light && light.state === RED)
@@ -989,13 +1012,14 @@ export function stepRail(
           );
       }
     }
-    for (let j = 0; j < r.trains.length; j++) {
+    for (let j = 0; !player && j < r.trains.length; j++) {
       const other = r.trains[j];
       if (j === i || !other || other.line !== t.line) continue;
       const d = mod((other.s - t.s) * motion, l.length);
       if (d < 300)
         limit = Math.min(limit, Math.sqrt(2 * RAIL_BRAKE * Math.max(0, d - TRAIN_LENGTH - 5)));
     }
+    if (player) limit = motion === -1 ? 6 : 18;
     const power = player ? input.throttle * Math.abs(t.gear) : 1;
     const brake = player ? (input.handbrake ? 1 : input.brake) : 0;
     t.v =
@@ -1005,6 +1029,29 @@ export function stepRail(
         Math.min(limit, Math.abs(t.v) + (power * RAIL_ACCEL - brake * RAIL_BRAKE - 0.06) * dt),
       );
     if (t.v === 0) t.v = 0; // Normalize reverse's negative zero at a standstill.
+    const travel = t.v * dt;
+    if (player) {
+      const front = railPoint(l, t.s + motion * TRAIN_LENGTH / 2);
+      const light = front.y > -0.2 && front.y <= RAIL_SURFACE + 0.3
+        ? lightAhead(front.x, front.z, fx, fz, clock, false, priority) : null;
+      if (light?.state === RED && light.dist <= Math.abs(travel))
+        tramFine(t, TRAM_FINES.red, "Red light");
+      if (motion === 1 && st && gap >= -6 && gap - travel < -6) {
+        tramFine(t, TRAM_FINES.missed, `Missed ${st.name}`);
+        t.missed++;
+        t.next = mod(t.next + 1, l.stations.length);
+        if (t.served + t.missed >= t.goal) t.complete = true;
+      }
+      const collided = (p.y > -0.2 && p.y <= RAIL_SURFACE + 0.3 && hazards.some((h) => {
+        const dx = h.x - p.x, dz = h.z - p.z;
+        return Math.abs(dx * fx + dz * fz) < TRAIN_LENGTH / 2 + h.r &&
+          Math.abs(dx * fz - dz * fx) < 1.5 + h.r;
+      })) || r.trains.some((other, j) => j !== i && other.line === t.line &&
+        Math.abs(wrap(other.s - t.s, l.length)) < TRAIN_LENGTH);
+      if (collided && !t.collisionActive && Math.abs(t.v) > 0.5)
+        tramFine(t, TRAM_FINES.collision, "Collision");
+      t.collisionActive = collided;
+    }
     t.s = mod(t.s + t.v * dt, l.length);
     if (!player && gap <= 1.2 && gap >= -1 && t.v < 0.5) {
       t.s = st?.s ?? t.s;

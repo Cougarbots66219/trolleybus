@@ -95,9 +95,9 @@ describe("mixed rail service", () => {
         expect(terminal.x - RAIL_STREET_PLATFORM / 2).toBeGreaterThan(site.maxX);
       }
     }
-    expect(k.stations[0]?.name).toBe("Market Transit Center");
     driveTrain(r, 1);
     const t = r.trains[r.player!]!;
+    expect(k.stations.find((s) => s.s === t.s)?.name).toBe("Market Transit Center");
     expect(railDestination(k, t)).toBe("Chambers Transit Center");
     t.next = k.stations.findIndex((s) => s.name === "Chambers Transit Center" && s.terminal) + 1;
     expect(railDestination(k, t)).toBe("Market Transit Center");
@@ -294,7 +294,7 @@ describe("mixed rail service", () => {
       }
     }
   });
-  it("slows for the turning curves and carries on round them", () => {
+  it("leaves curve braking to the player and carries on round them", () => {
     const r = createRail();
     driveTrain(r, 0);
     const t = r.trains[0]!,
@@ -310,7 +310,8 @@ describe("mixed rail service", () => {
       if (railCurve(l, t.s)) fastest = Math.max(fastest, t.v);
     }
     expect(fastest).toBeGreaterThan(3);
-    expect(fastest).toBeLessThanOrEqual(6.01);
+    expect(fastest).toBeGreaterThan(6.01);
+    expect(fastest).toBeLessThanOrEqual(18);
     // It has turned onto the loop towards the turning-loop stop.
     expect(Math.abs(turn(before, railPoint(l, t.s).heading))).toBeGreaterThan(1);
   });
@@ -346,7 +347,7 @@ describe("mixed rail service", () => {
     stepRail(r, { ...idle, throttle: 1 }, 1, 0);
     expect(t.s).toBeGreaterThan(stopped);
   });
-  it("brakes for hazards behind the tram when reversing", () => {
+  it("leaves braking for hazards behind the reversing tram to the player", () => {
     const r = createRail();
     driveTrain(r, 0);
     const t = r.trains[0]!,
@@ -358,7 +359,7 @@ describe("mixed rail service", () => {
     stepRail(r, { ...idle, throttle: 1 }, 1, 0, undefined, [
       { x: p.x - Math.sin(p.heading) * 22, z: p.z - Math.cos(p.heading) * 22, r: 2 },
     ]);
-    expect(t.s).toBe(start);
+    expect(t.s).toBeLessThan(start);
     stepRail(r, { ...idle, throttle: 1 }, 1, 0);
     expect(t.s).toBeLessThan(start);
   });
@@ -399,7 +400,7 @@ describe("mixed rail service", () => {
     expect(trainDoors(r)).toBe(true);
     expect(t.served).toBe(1);
   });
-  it("waits for occupied surface tracks and moves after they clear", () => {
+  it("leaves braking for occupied surface tracks to the player", () => {
     const r = createRail();
     driveTrain(r, 0);
     const t = r.trains[0]!, l = r.lines[0]!;
@@ -409,7 +410,7 @@ describe("mixed rail service", () => {
     stepRail(r, { ...idle, throttle: 1 }, 1, 0, undefined, [
       { x: p.x + Math.sin(p.heading) * 22, z: p.z + Math.cos(p.heading) * 22, r: 2 },
     ]);
-    expect(t.s).toBe(start);
+    expect(t.s).toBeGreaterThan(start);
     stepRail(r, { ...idle, throttle: 1 }, 1, 0);
     expect(t.s).toBeGreaterThan(start);
   });

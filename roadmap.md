@@ -1,6 +1,8 @@
 # Roadmap
 
-- [ ] Remove tram automatic driving/protections and add tram penalties — waiting on owner choices for other trams, locks and fine amounts; keep bus rules unchanged
+- [x] Remove player tram automatic braking; keep door/gear locks and automatic background trams — manual movement and locks tested; live missed-stop fine display checked
+- [x] Add more stops along K's northwest extension — Market Street platforms plus Broadway/Lexington at Houston; preserve Market departure, transit centers and Grand Central; tested and seen live
+- [x] Confirm tram fine amounts with owner — $5 red light, $5 missed stop, $10 collision; zero-floor earnings and one charge per event tested; no late or rough-driving fines
 - [x] Mirror Broadway's 18th and Liberty closures and railway reserve at Lexington — traffic and collision tests pass; barrier and stopped bus checked live
 - [x] Make streetlight and overhead-signal posts solid — mirrored-post, signal-post and open-lane tests pass; stopped bus checked live
 - [x] Add two more elevated J stops — Broadway and Lexington at Chambers Street; straight level platforms tested and both stops seen live

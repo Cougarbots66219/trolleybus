@@ -46,6 +46,7 @@ export function RailHud() {
             ${t.earnings.toFixed(2)}
             <span className="ml-2 font-sans text-sm text-muted-foreground">Earnings</span>
           </p>
+          <p className="mb-4">{t.missed} missed stops · ${t.fines.toFixed(2)} fines</p>
           <div className="flex flex-wrap gap-3">
             <button
               className={button}
@@ -212,11 +213,14 @@ export function RailHud() {
           </span>
         </div>
         <div className="mt-1 font-mono text-sm">{t.carried} passengers carried</div>
+        <div className="mt-1 text-sm text-primary">{t.missed} missed · ${t.fines.toFixed(2)} fines</div>
         <RemoveTrafficButton />
         <p className="mt-3 text-xs text-muted-foreground">
           Z/X: gear · 1/2/3: R/N/D (stop first)
           <br />
           W: power · S: brake
+          <br />
+          Manual braking · stop for red lights and stations
           <br />
           Space: emergency brake
           <br />
