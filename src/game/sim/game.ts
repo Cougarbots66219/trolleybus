@@ -58,7 +58,16 @@ import {
 import { type Terminal, connectTerminal } from "./terminal";
 import { type StreetLife, createStreetLife, stepStreetLife } from "./streetlife";
 
-import { createRail, stepRail, railPoint, TRAIN_LENGTH, trainDoors, type Rail } from "./rail";
+import {
+  createRail,
+  stepRail,
+  railPoint,
+  requestRailPriority,
+  TRAIN_LENGTH,
+  trainDoors,
+  selectTrainGear,
+  type Rail,
+} from "./rail";
 
 export type { Line, Stop } from "./lines";
 
@@ -737,6 +746,8 @@ const trafficHazards: TrafficHazard[] = [];
 
 export function stepGame(g: Game, input: BusInput, dt: number) {
   g.clock += dt;
+  stepTransitPriority(g.priority, g.clock);
+  requestRailPriority(g.rail, g.priority, g.clock);
   stepRail(
     g.rail,
     g.phase === "driving" && g.mode === "train"
@@ -752,7 +763,6 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
     if (t?.complete) g.phase = "summary";
   }
   const b = g.bus;
-  stepTransitPriority(g.priority, g.clock);
   const approach = lightAhead(
     b.x,
     b.z,
@@ -934,6 +944,11 @@ const GEAR_NAME = { "-1": "R: reverse", "0": "N: neutral", "1": "D: drive" } as 
 
 /** Moves the gear selector; the bus must be stopped. */
 export function actionGear(g: Game, gear: Gear) {
+  if (g.mode === "train") {
+    if (selectTrainGear(g.rail, gear)) say(g, `Gear ${GEAR_NAME[`${gear}`]}`, "info", 2);
+    else say(g, "Stop the tram before changing gear.", "bad", 3);
+    return;
+  }
   if (gear === g.bus.gear) return;
   if (selectGear(g.bus, gear)) say(g, `Gear ${GEAR_NAME[`${gear}`]}`, "info", 2);
   else say(g, "Stop the bus before changing gear.", "bad", 3);
@@ -941,7 +956,8 @@ export function actionGear(g: Game, gear: Gear) {
 
 /** Z / X: one step down (towards R) or up (towards D). */
 export function actionShift(g: Game, dir: -1 | 1) {
-  const next = Math.max(-1, Math.min(1, g.bus.gear + dir)) as Gear;
+  const gear = g.mode === "train" ? (g.rail.trains[g.rail.player ?? -1]?.gear ?? 0) : g.bus.gear;
+  const next = Math.max(-1, Math.min(1, gear + dir)) as Gear;
   actionGear(g, next);
 }
 

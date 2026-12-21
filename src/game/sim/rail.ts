@@ -2,7 +2,7 @@
 import type { BusInput } from "./bus";
 import { BOUNDS, type Box } from "./world";
 import { NAMED_AVENUES, NAMED_STREETS, crossStreets } from "./streets";
-import { GREEN, lightAhead, type TransitPriority } from "./signals";
+import { GREEN, lightAhead, requestTransitPriority, type TransitPriority } from "./signals";
 
 export interface RailLine {
   id: string;
@@ -18,6 +18,7 @@ export interface Train {
   s: number;
   dir: 1 | -1;
   v: number;
+  gear: -1 | 0 | 1;
   next: number;
   doors: boolean;
   dwell: number;
@@ -70,6 +71,7 @@ function newTrain(l: RailLine, line: number, dir: 1 | -1): Train {
     s: l.stations[dir === 1 ? 0 : l.stations.length - 1]?.s ?? 30,
     dir,
     v: 0,
+    gear: 1,
     next,
     doors: false,
     dwell: 0,
@@ -102,6 +104,27 @@ export function railPortals(lines: RailLine[]): Box[] {
     ),
   );
 }
+/** Surface trams share bus priority; underground trains never request street greens. */
+export function requestRailPriority(r: Rail, priority: TransitPriority, clock: number) {
+  for (const t of r.trains) {
+    const l = r.lines[t.line];
+    if (!l || t.complete || t.doors) continue;
+    const p = railPoint(l, t.s, t.dir);
+    if (p.y <= -0.2) continue;
+    const motion = t.v < -0.05 || (Math.abs(t.v) <= 0.05 && t.gear === -1) ? -1 : 1;
+    const approach = lightAhead(
+      p.x,
+      p.z,
+      Math.sin(p.heading) * motion,
+      Math.cos(p.heading) * motion,
+      clock,
+      false,
+      priority,
+    );
+    if (approach?.crossing && approach.dist < 100)
+      requestTransitPriority(priority, clock, approach.crossing.x, approach.crossing.z, l.avenue);
+  }
+}
 export function driveTrain(r: Rail, line: number) {
   const index = r.trains.findIndex((t) => t.line === line && t.dir === 1);
   const l = r.lines[line];
@@ -116,12 +139,20 @@ export function driveTrain(r: Rail, line: number) {
 export function trainDoors(r: Rail): boolean {
   const t = r.trains[r.player ?? -1];
   const l = t && r.lines[t.line];
-  if (!t || !l || t.v > 0.15) return false;
+  if (!t || !l || Math.abs(t.v) > 0.15) return false;
   const st = l.stations[t.next];
   if (!t.doors && (!st || Math.abs(t.s - st.s) > 6)) return false;
   if (t.doors && t.dwell < 5) return false;
   t.doors = !t.doors;
   if (!t.doors) advanceStation(t, l);
+  return true;
+}
+/** Reverse changes motion, never the track lane or the ordered trip stops. */
+export function selectTrainGear(r: Rail, gear: -1 | 0 | 1): boolean {
+  const t = r.trains[r.player ?? -1];
+  if (!t || Math.abs(t.v) > 0.15) return false;
+  t.gear = gear;
+  t.v = 0;
   return true;
 }
 function advanceStation(t: Train, l: RailLine) {
@@ -161,10 +192,14 @@ export function stepRail(
     }
     const st = l.stations[t.next];
     const gap = st ? (st.s - t.s) * t.dir : 0;
-    let limit = Math.min(player ? 18 : 14, Math.sqrt(2 * RAIL_BRAKE * Math.max(0, gap - 1)));
+    const motion = player && (t.v < -0.05 || (Math.abs(t.v) <= 0.05 && t.gear === -1)) ? -1 : 1;
+    let limit =
+      motion === -1
+        ? 6
+        : Math.min(player ? 18 : 14, Math.sqrt(2 * RAIL_BRAKE * Math.max(0, gap - 1)));
     const p = railPoint(l, t.s, t.dir),
-      fx = Math.sin(p.heading),
-      fz = Math.cos(p.heading);
+      fx = Math.sin(p.heading) * motion,
+      fz = Math.cos(p.heading) * motion;
     if (p.y > -0.2) {
       const light = lightAhead(p.x, p.z, fx, fz, clock, false, priority);
       if (light && light.state !== GREEN)
@@ -187,14 +222,21 @@ export function stepRail(
     for (let j = 0; j < r.trains.length; j++) {
       const other = r.trains[j];
       if (j === i || !other || other.line !== t.line || other.dir !== t.dir) continue;
-      const d = (other.s - t.s) * t.dir;
+      const d = (other.s - t.s) * t.dir * motion;
       if (d > 0)
         limit = Math.min(limit, Math.sqrt(2 * RAIL_BRAKE * Math.max(0, d - TRAIN_LENGTH - 5)));
     }
-    const power = player ? input.throttle : 1;
+    const power = player ? input.throttle * Math.abs(t.gear) : 1;
     const brake = player ? (input.handbrake ? 1 : input.brake) : 0;
-    t.v = Math.max(0, Math.min(limit, t.v + (power * RAIL_ACCEL - brake * RAIL_BRAKE - 0.06) * dt));
+    t.v =
+      motion *
+      Math.max(
+        0,
+        Math.min(limit, Math.abs(t.v) + (power * RAIL_ACCEL - brake * RAIL_BRAKE - 0.06) * dt),
+      );
     t.s = Math.max(15, Math.min(l.length - 15, t.s + t.dir * t.v * dt));
+    if (t.v === 0) t.v = 0; // Normalize reverse's negative zero at a standstill.
+    if ((t.s <= 15 && t.dir * t.v < 0) || (t.s >= l.length - 15 && t.dir * t.v > 0)) t.v = 0;
     if (!player && gap <= 1.2 && gap >= -1 && t.v < 0.5) {
       t.s = st?.s ?? t.s;
       t.v = 0;

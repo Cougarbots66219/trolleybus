@@ -6,9 +6,52 @@ import {
   railPoint,
   stepRail,
   trainDoors,
+  selectTrainGear,
 } from "@/game/sim/rail";
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 describe("mixed rail service", () => {
+  it("reverses on the same track with a manual selector and never reverses from braking", () => {
+    const r = createRail();
+    driveTrain(r, 0);
+    const t = r.trains[0]!,
+      l = r.lines[0]!;
+    t.s = l.length / 2;
+    t.next = l.stations.findIndex((station) => station.s > t.s + 20);
+    const start = t.s,
+      position = railPoint(l, t.s, t.dir);
+    expect(selectTrainGear(r, -1)).toBe(true);
+    for (let n = 0; n < 120; n++) stepRail(r, { ...idle, throttle: 1 }, 1 / 60, n / 60);
+    expect(t.s).toBeLessThan(start);
+    expect(t.v).toBeLessThan(0);
+    expect(railPoint(l, t.s, t.dir).z).toBe(position.z);
+    expect(selectTrainGear(r, 1)).toBe(false);
+    expect(trainDoors(r)).toBe(false);
+    for (let n = 0; n < 240; n++) stepRail(r, { ...idle, brake: 1 }, 1 / 60, n / 60);
+    expect(t.v).toBe(0);
+    const stopped = t.s;
+    stepRail(r, { ...idle, brake: 1 }, 1, 0);
+    expect(t.s).toBe(stopped);
+    expect(selectTrainGear(r, 0)).toBe(true);
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0);
+    expect(t.v).toBe(0);
+    expect(selectTrainGear(r, 1)).toBe(true);
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0);
+    expect(t.s).toBeGreaterThan(stopped);
+  });
+  it("brakes for hazards behind the tram when reversing", () => {
+    const r = createRail();
+    driveTrain(r, 0);
+    const t = r.trains[0]!,
+      l = r.lines[0]!;
+    t.s = 80;
+    selectTrainGear(r, -1);
+    const p = railPoint(l, t.s, t.dir),
+      start = t.s;
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0, undefined, [{ x: p.x - 12, z: p.z, r: 2 }]);
+    expect(t.s).toBe(start);
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0);
+    expect(t.s).toBeLessThan(start);
+  });
   it("has two lines each with surface, ramps and underground sections", () => {
     const r = createRail();
     expect(r.lines).toHaveLength(2);

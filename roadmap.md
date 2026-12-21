@@ -1,8 +1,12 @@
 # Roadmap
 
+- [x] Allow player trams to reverse with a manual R / N / D selector and safe braking — tests and live controls passed
+
+- [x] Give player and automatic trams transit signal priority while preserving safe clearance — both axes/directions and 15-second clearance tested
+
 - [x] Match tram HUD to bus HUD and include a tram-centered map — checked at desktop and 843 × 779
 - [x] Show underground sections on the tram map — dashed overlay and legend checked; owner confirmed tram map
-- [ ] Articulate the tram — waiting for clarification: existing tram or replacement model
+- [ ] Replace and articulate the tram — Sydney L1 model received (five body sections); waiting for license or creator permission allowing browser-game hosting before uploading it
 
 - [x] Give traffic cars a cool sporty design and check their appearance
 - [x] Make rail tunnels look realistic and inspect both lines

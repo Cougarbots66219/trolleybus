@@ -117,7 +117,7 @@ const GEARS = [
 ] as const;
 
 /** The driver's gear selector: tap R, N or D at a standstill. */
-function GearSelector({ gear }: { gear: number }) {
+export function GearSelector({ gear }: { gear: number }) {
   return (
     <div
       role="group"
