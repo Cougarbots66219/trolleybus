@@ -1,13 +1,11 @@
-import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef, useEffect } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import trainModel from "@/assets/models/train.glb.asset.json";
+import { TramModel } from "./TramModel";
 import { railPoint, railHeight, type RailLine } from "../sim/rail";
 import { getGame, getUi } from "../store";
 import { viewRange } from "../view";
-useGLTF.preload(trainModel.url);
 function concreteFinish(shader: THREE.WebGLProgramParametersWithUniforms) {
   shader.vertexShader = `varying vec3 vTunnelSurface;\n${shader.vertexShader}`.replace(
     "#include <begin_vertex>",
@@ -232,49 +230,6 @@ function Station({ line, s, name }: { line: RailLine; s: number; name: string })
     </group>
   );
 }
-function TrainView({ index }: { index: number }) {
-  const { scene } = useGLTF(trainModel.url);
-  const ref = useRef<THREE.Group>(null);
-  const model = useMemo(() => {
-    const copy = scene.clone(true);
-    const bounds = new THREE.Box3().setFromObject(copy),
-      size = bounds.getSize(new THREE.Vector3()),
-      center = bounds.getCenter(new THREE.Vector3());
-    copy.position.set(-center.x, -bounds.min.y, -center.z);
-    const normalized = new THREE.Group();
-    normalized.add(copy);
-    normalized.scale.set(2.7 / size.x, 3.5 / size.y, 18 / size.z);
-    copy.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
-    return normalized;
-  }, [scene]);
-  useFrame(({ camera }) => {
-    const r = getGame().rail,
-      t = r.trains[index],
-      l = t && r.lines[t.line];
-    if (!ref.current || !t || !l) return;
-    const p = railPoint(l, t.s, t.dir);
-    ref.current.position.set(p.x, p.y + 0.15, p.z);
-    ref.current.rotation.y = p.heading;
-    ref.current.visible =
-      Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 700 &&
-      !(r.player === index && getGame().mode === "train" && getUi().camera === "cockpit");
-  });
-  return (
-    <group ref={ref} name="Electric rail train">
-      <primitive object={model} />
-      <mesh position={[0, 2.2, 9.1]}>
-        <boxGeometry args={[2, 0.15, 0.05]} />
-        <meshBasicMaterial color="#ffb020" />
-      </mesh>
-      <pointLight position={[0, 2, 9.5]} intensity={3} distance={30} color="#ffe6be" />
-    </group>
-  );
-}
 export function Railway() {
   const r = getGame().rail;
   return (
@@ -290,7 +245,7 @@ export function Railway() {
         </group>
       ))}
       {r.trains.map((_, i) => (
-        <TrainView key={i} index={i} />
+        <TramModel key={i} index={i} />
       ))}
     </>
   );

@@ -4,12 +4,51 @@ import {
   driveTrain,
   railHeight,
   railPoint,
+  railBodyPose,
+  TRAIN_LENGTH,
+  TRAM_SECTIONS,
   stepRail,
   trainDoors,
   selectTrainGear,
 } from "@/game/sim/rail";
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 describe("mixed rail service", () => {
+  it("keeps five articulated bodies on the same track in both directions", () => {
+    for (const line of createRail().lines)
+      for (const dir of [1, -1] as const) {
+        const s = line.length / 2,
+          spacing = TRAIN_LENGTH / TRAM_SECTIONS;
+        const bodies = Array.from({ length: TRAM_SECTIONS }, (_, i) =>
+          railBodyPose(line, s, dir, (2 - i) * spacing, spacing),
+        );
+        expect(bodies).toHaveLength(5);
+        for (let i = 0; i < bodies.length; i++) {
+          const body = bodies[i]!;
+          const expected = railPoint(line, s + dir * (2 - i) * spacing, dir);
+          expect(body.x).toBeCloseTo(expected.x);
+          expect(body.z).toBeCloseTo(expected.z);
+          expect(body.pitch).toBeCloseTo(0);
+          if (i)
+            expect(Math.hypot(body.x - bodies[i - 1]!.x, body.z - bodies[i - 1]!.z)).toBeCloseTo(
+              spacing,
+            );
+        }
+      }
+  });
+  it("articulates independently when a tram straddles a tunnel ramp", () => {
+    for (const line of createRail().lines)
+      for (const dir of [1, -1] as const) {
+        const s = line.length * 0.3,
+          spacing = TRAIN_LENGTH / TRAM_SECTIONS;
+        const front = railBodyPose(line, s, dir, 2 * spacing, spacing);
+        const rear = railBodyPose(line, s, dir, -2 * spacing, spacing);
+        expect(Math.abs(front.pitch - rear.pitch)).toBeGreaterThan(0.04);
+        expect(Number.isFinite(front.pitch)).toBe(true);
+        expect(Number.isFinite(rear.pitch)).toBe(true);
+        const joint = railBodyPose(line, s, dir, 1.5 * spacing, 0.4);
+        expect(joint.y).toBeCloseTo(railHeight(line, s + dir * 1.5 * spacing));
+      }
+  });
   it("reverses on the same track with a manual selector and never reverses from braking", () => {
     const r = createRail();
     driveTrain(r, 0);

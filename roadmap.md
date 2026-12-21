@@ -6,7 +6,7 @@
 
 - [x] Match tram HUD to bus HUD and include a tram-centered map — checked at desktop and 843 × 779
 - [x] Show underground sections on the tram map — dashed overlay and legend checked; owner confirmed tram map
-- [ ] Replace and articulate the tram — Sydney L1 model received (five body sections); waiting for license or creator permission allowing browser-game hosting before uploading it
+- [x] Create an original detailed articulated tram — original five-section geometry, flexible bellows, rounded cabs and roof equipment; joints and animated doors checked live; withdrawn Sydney model not used
 
 - [x] Give traffic cars a cool sporty design and check their appearance
 - [x] Make rail tunnels look realistic and inspect both lines

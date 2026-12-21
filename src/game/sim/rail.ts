@@ -31,6 +31,7 @@ export interface Rail {
   player: number | null;
 }
 export const TRAIN_LENGTH = 18;
+export const TRAM_SECTIONS = 5;
 export const RAIL_OFFSET = 1.85;
 export const RAIL_ACCEL = 1.1;
 export const RAIL_BRAKE = 1.8;
@@ -93,6 +94,16 @@ export function railPoint(l: RailLine, s: number, dir: 1 | -1) {
     z: l.avenue ? along : l.c + dir * RAIL_OFFSET,
     y: railHeight(l, s),
     heading: l.avenue ? (dir === 1 ? 0 : Math.PI) : (dir * Math.PI) / 2,
+  };
+}
+/** Each articulated body follows its own track tangent, including ramp transitions. */
+export function railBodyPose(l: RailLine, s: number, dir: 1 | -1, offset: number, length: number) {
+  const center = railPoint(l, s + dir * offset, dir);
+  const front = railPoint(l, s + dir * (offset + length / 2), dir);
+  const rear = railPoint(l, s + dir * (offset - length / 2), dir);
+  return {
+    ...center,
+    pitch: Math.atan2(front.y - rear.y, Math.hypot(front.x - rear.x, front.z - rear.z)),
   };
 }
 export function railPortals(lines: RailLine[]): Box[] {
