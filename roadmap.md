@@ -1,5 +1,6 @@
 # Roadmap
 
+- [ ] Remove tram automatic driving/protections and add tram penalties — waiting on owner choices for other trams, locks and fine amounts; keep bus rules unchanged
 - [x] Mirror Broadway's 18th and Liberty closures and railway reserve at Lexington — traffic and collision tests pass; barrier and stopped bus checked live
 - [x] Make streetlight and overhead-signal posts solid — mirrored-post, signal-post and open-lane tests pass; stopped bus checked live
 - [x] Add two more elevated J stops — Broadway and Lexington at Chambers Street; straight level platforms tested and both stops seen live
