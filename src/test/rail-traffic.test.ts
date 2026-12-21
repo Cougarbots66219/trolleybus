@@ -9,13 +9,13 @@ const inside = (x: number, z: number, margin: number) =>
     (b) => x > b.minX - margin && x < b.maxX + margin && z > b.minZ - margin && z < b.maxZ + margin,
   );
 describe("road traffic and the open tram ramps", () => {
-  it("has lanes that would otherwise run over each of the four ramps", () => {
+  it("has lanes that would otherwise run over each of the six ramps", () => {
     const g = createGame(0);
     const passing = g.traffic.net.edges.filter(
       (e) => e.kind === "lane" && [0.25, 0.5, 0.75].some((f) => keepOutShift(e, e.len * f) > 0.5),
     );
-    expect(railTrenches()).toHaveLength(4);
-    expect(passing.length).toBeGreaterThanOrEqual(4);
+    expect(railTrenches()).toHaveLength(6);
+    expect(passing.length).toBeGreaterThanOrEqual(6);
   });
   it.each([0, 1])(
     "never lets a car's body hang over an open ramp while the player's tram is there (line %i)",

@@ -26,11 +26,17 @@ import {
   TRAM_SECTION_SPANS,
   TRAM_BODY_LIFT,
   RAIL_STREET_PLATFORM,
+  RAIL_SURFACE,
   stepRail,
   trainDoors,
   selectTrainGear,
 } from "@/game/sim/rail";
-import { AVENUES, STREETS } from "@/game/sim/world";
+import {
+  AVENUES,
+  SECOND_TERMINAL_SITE,
+  STREETS,
+  TERMINAL_SITE,
+} from "@/game/sim/world";
 import { NAMED_AVENUES, NAMED_STREETS } from "@/game/sim/streets";
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -49,10 +55,10 @@ describe("mixed rail service", () => {
       expect(Math.abs(Math.abs(total) - 2 * Math.PI)).toBeLessThan(0.01);
       const terminals = l.stations.filter((s) => s.terminal);
       expect(terminals).toHaveLength(2);
-      for (const stop of terminals) expect(stop.underground).toBe(false);
+      expect(terminals.filter((s) => s.underground)).toHaveLength(l.id === "K" ? 1 : 0);
     }
   });
-  it("makes line K longer by turning from Columbus Av onto Bleecker St", () => {
+  it("keeps line K's long Bleecker St turning loop on its transit-center route", () => {
     const k = createRail().lines[1]!;
     const columbus = NAMED_AVENUES.find((r) => r.name === "Columbus Av")!.c;
     const bleecker = NAMED_STREETS.find((r) => r.name === "Bleecker St")!.c;
@@ -65,14 +71,46 @@ describe("mixed rail service", () => {
     }
     // The old straight line was 2,552 m of track each way.
     expect(k.length / 2).toBeGreaterThan(2552 + 800);
-    expect(onAvenue).toBeGreaterThan(3500);
+    expect(onAvenue).toBeGreaterThan(2500);
     expect(onStreet).toBeGreaterThan(900);
     expect(k.stations.some((s) => s.name.startsWith("Bleecker St"))).toBe(true);
+  });
+  it("connects both transit centers in both directions and makes them the trip terminals", () => {
+    const r = createRail();
+    const k = r.lines[1]!;
+    for (const [name, site] of [
+      ["Market Transit Center", SECOND_TERMINAL_SITE],
+      ["Chambers Transit Center", TERMINAL_SITE],
+    ] as const) {
+      const stops = k.stations.filter((s) => s.name === name);
+      expect(stops).toHaveLength(2);
+      expect(new Set(stops.map((s) => Math.sign(Math.sin(railPoint(k, s.s).heading))))).toEqual(
+        new Set([-1, 1]),
+      );
+      expect(stops.filter((s) => s.terminal)).toHaveLength(1);
+      for (const stop of stops) {
+        const p = railPoint(k, stop.s);
+        expect(stop.underground).toBe(name === "Chambers Transit Center");
+        expect(Math.hypot(p.x - (site.minX + site.maxX) / 2, p.z - site.maxZ)).toBeLessThan(90);
+      }
+      const terminalStop = stops.find((s) => s.terminal)!;
+      if (!terminalStop.underground) {
+        // Market's surface terminal platform is beyond the hall, not across its bus driveways.
+        const terminal = railPoint(k, terminalStop.s);
+        expect(terminal.x - RAIL_STREET_PLATFORM / 2).toBeGreaterThan(site.maxX);
+      }
+    }
+    expect(k.stations[0]?.name).toBe("Market Transit Center");
+    driveTrain(r, 1);
+    const t = r.trains[r.player!]!;
+    expect(railDestination(k, t)).toBe("Chambers Transit Center");
+    t.next = k.stations.findIndex((s) => s.name === "Chambers Transit Center" && s.terminal) + 1;
+    expect(railDestination(k, t)).toBe("Market Transit Center");
   });
   it("never lets a street cross an open ramp, and only cuts the street where the ramp is open", () => {
     const r = createRail();
     const portals = railPortals(r.lines);
-    expect(portals).toHaveLength(4);
+    expect(portals).toHaveLength(6);
     for (const box of portals)
       for (let x = box.minX; x <= box.maxX; x += 1)
         for (let z = box.minZ; z <= box.maxZ; z += 1) expect(inCrossing(x, z, 1)).toBe(false);
@@ -237,7 +275,12 @@ describe("mixed rail service", () => {
       const onRamp = pose(ramp);
       expect(Math.abs(onRamp[4]!.pitch - onRamp[0]!.pitch)).toBeGreaterThan(0.04);
       let curve = 0;
-      while (!railCurve(l, curve)) curve += 1;
+      // Some corners share a tunnel ramp; use a level curve to isolate articulation in plan.
+      while (
+        !railCurve(l, curve) ||
+        TRAM_SECTION_SPANS.some(([offset]) => railHeight(l, curve + 14 + offset) !== RAIL_SURFACE)
+      )
+        curve += 1;
       const onCurve = pose(curve + 14);
       for (let i = 1; i < 5; i++) {
         // Every neighbouring pair of bodies stands at a different angle: the joint between them bends.

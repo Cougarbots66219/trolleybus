@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Make tram K connect Market and Chambers Transit Centers — named stops in both directions, terminal-to-terminal trips, platforms clear of bus driveways; checked live and tested
+- [x] Do not make trams stop on yellow — yellow proceeds exactly like green; red still stops the tram; tested
+- [x] Make K's Chambers Transit Center stop underground — facing platforms in both directions, Market stays on the surface; station and tunnel mouth checked live
+
 - [x] Add Remove traffic to trolleybus and tram controls — nearby cars, bikes and buses removed without a fine; trains untouched; junction reservations released; desktop, tram and touch controls checked live; all 169 game tests pass
 
 - [x] Match tram passenger/fare earnings to the bus — $2.90 per boarding passenger; earnings display and pause summary checked live; all game tests pass

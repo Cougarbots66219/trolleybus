@@ -3,10 +3,16 @@
 // back beside the outbound track and round another block at the near end.
 import type { BusInput } from "./bus";
 import { FARE } from "./fares";
-import { AVENUES, STREETS, type Box } from "./world";
+import {
+  AVENUES,
+  SECOND_TERMINAL_SITE,
+  STREETS,
+  TERMINAL_SITE,
+  type Box,
+} from "./world";
 import { crossStreets } from "./streets";
 import { railCorners, railRoad } from "./rail-plan";
-import { GREEN, lightAhead, requestTransitPriority, type TransitPriority } from "./signals";
+import { lightAhead, RED, requestTransitPriority, type TransitPriority } from "./signals";
 
 interface Piece {
   s0: number;
@@ -44,7 +50,7 @@ export interface RailLine {
   /** Length of the whole circuit. */
   length: number;
   pieces: Piece[];
-  tunnel: Tunnel;
+  tunnels: Tunnel[];
   stations: RailStop[];
 }
 export interface Train {
@@ -170,10 +176,16 @@ function flat(l: RailLine, s: number) {
   };
 }
 function heightAt(l: RailLine, x: number, z: number) {
-  const t = l.tunnel,
-    along = t.alongX ? x : z;
-  if (Math.abs((t.alongX ? z : x) - t.c) > 3 || along <= t.a || along >= t.b) return RAIL_SURFACE;
-  return RAIL_SURFACE - Math.min(t.depth, (along - t.a) * t.slopeA, (t.b - along) * t.slopeB);
+  let y = RAIL_SURFACE;
+  for (const t of l.tunnels) {
+    const along = t.alongX ? x : z;
+    if (Math.abs((t.alongX ? z : x) - t.c) > 3 || along <= t.a || along >= t.b) continue;
+    y = Math.min(
+      y,
+      RAIL_SURFACE - Math.min(t.depth, (along - t.a) * t.slopeA, (t.b - along) * t.slopeB),
+    );
+  }
+  return y;
 }
 export function railHeight(l: RailLine, s: number): number {
   const p = flat(l, s);
@@ -292,9 +304,11 @@ export function createRail(): Rail {
       id: "J",
       name: "Union St Rail",
       corners: corners("J"),
-      tunnel: tunnel(true, S("Union St"), 10, "Park Av", "Bowery"),
+      tunnels: [tunnel(true, S("Union St"), 10, "Park Av", "Bowery")],
       // Paired stops on the double track, then one on each turning loop.
       double: [{ from: [A("Lexington Av"), S("Union St")], to: [A("Hudson Av"), S("Union St")] }],
+      named: [],
+      terminalLoops: true,
       loops: [
         [A("Mercer Av") + o, (S("Union St") + S("Grand St")) / 2, Math.PI],
         [A("Broadway") - o, (S("Union St") + S("Liberty St")) / 2, 0],
@@ -302,16 +316,53 @@ export function createRail(): Rail {
     },
     {
       id: "K",
-      name: "Columbus Av Rail",
+      name: "Market–Chambers Rail",
       corners: corners("K"),
-      tunnel: tunnel(false, A("Columbus Av"), 16, "Market St", "Harbor St"),
-      double: [
-        { from: [A("Columbus Av"), S("Houston St")], to: [A("Columbus Av"), S("Bleecker St")] },
-        { from: [A("Columbus Av"), S("Bleecker St")], to: [A("Varick Av"), S("Bleecker St")] },
+      tunnels: [
+        tunnel(false, A("Columbus Av"), 16, "Market St", "Harbor St"),
+        tunnel(true, S("Chambers St"), 16, "Varick Av", "Lenox Av"),
       ],
+      double: [
+        { from: [A("Columbus Av"), S("Market St")], to: [A("Columbus Av"), S("Chambers St")] },
+        { from: [A("Columbus Av"), S("Chambers St")], to: [A("Bowery"), S("Chambers St")] },
+        { from: [A("Lenox Av"), S("Bleecker St")], to: [A("Delancey Av"), S("Bleecker St")] },
+      ],
+      // Market's surface platforms are staggered and its terminal stands beyond the bus driveways.
+      // Chambers has facing underground platforms in both directions.
+      named: [
+        {
+          x: (SECOND_TERMINAL_SITE.minX + SECOND_TERMINAL_SITE.maxX) / 2 + 74,
+          z: S("Market St") + o,
+          h: Math.PI / 2,
+          name: "Market Transit Center",
+          terminal: true,
+        },
+        {
+          x: (SECOND_TERMINAL_SITE.minX + SECOND_TERMINAL_SITE.maxX) / 2,
+          z: S("Market St") - o,
+          h: -Math.PI / 2,
+          name: "Market Transit Center",
+          terminal: false,
+        },
+        {
+          x: (TERMINAL_SITE.minX + TERMINAL_SITE.maxX) / 2,
+          z: S("Chambers St") + o,
+          h: Math.PI / 2,
+          name: "Chambers Transit Center",
+          terminal: false,
+        },
+        {
+          x: (TERMINAL_SITE.minX + TERMINAL_SITE.maxX) / 2,
+          z: S("Chambers St") - o,
+          h: -Math.PI / 2,
+          name: "Chambers Transit Center",
+          terminal: true,
+        },
+      ],
+      terminalLoops: false,
       loops: [
         [A("Delancey Av") + o, (S("Bleecker St") + S("Fulton St")) / 2, Math.PI],
-        [(A("Columbus Av") + A("Amsterdam Av")) / 2, S("Canal St") - o, -Math.PI / 2],
+        [(A("Madison Av") + A("Park Av")) / 2, S("Grand St") + o, Math.PI / 2],
       ],
     },
   ];
@@ -320,7 +371,7 @@ export function createRail(): Rail {
       id: plan.id,
       name: plan.name,
       ...circuit(plan.corners),
-      tunnel: plan.tunnel,
+      tunnels: plan.tunnels,
       stations: [],
     };
     /** Street stops already placed: two transit-only stop lanes must never lie side by side. */
@@ -336,7 +387,14 @@ export function createRail(): Rail {
         );
       });
     };
-    const place = (x: number, z: number, heading: number, terminal: boolean, fixed = false) => {
+    const place = (
+      x: number,
+      z: number,
+      heading: number,
+      terminal: boolean,
+      fixed = false,
+      name?: string,
+    ) => {
       const half = RAIL_STATION_HALF_LENGTH;
       const on = trackS(line, x, z, heading);
       const s = fixed
@@ -352,7 +410,7 @@ export function createRail(): Rail {
       if (!railUnderground(line, s)) street.push({ x: p.x, z: p.z });
       line.stations.push({
         s: mod(s, line.length),
-        name: crossStreets(p.x, p.z, Math.abs(Math.cos(p.heading)) > 0.5),
+        name: name ?? crossStreets(p.x, p.z, Math.abs(Math.cos(p.heading)) > 0.5),
         underground: railUnderground(line, s),
         terminal,
         waiting: 0,
@@ -385,7 +443,10 @@ export function createRail(): Rail {
         );
       }
     }
-    for (const [x = 0, z = 0, h = 0] of plan.loops) place(x, z, h, true);
+    for (const stop of plan.named)
+      place(stop.x, stop.z, stop.h, stop.terminal, false, stop.name);
+    for (const [x = 0, z = 0, h = 0] of plan.loops)
+      place(x, z, h, plan.terminalLoops);
     line.stations.sort((a, b) => a.s - b.s);
     // Platforms start with a few people; terminals are where the crowds gather.
     line.stations.forEach((st, i) => (st.waiting = (st.terminal ? 5 : 1) + ((i * 5) % 6)));
@@ -519,30 +580,32 @@ export function railBodyPose(l: RailLine, s: number, offset: number, length: num
 }
 /** The open part of each ramp: the only place the street is cut away. */
 export function railPortals(lines: RailLine[]): Box[] {
-  return lines.flatMap((l) => {
-    const t = l.tunnel,
-      w = 3.75,
-      // Exactly where the roof drops below the street.
-      open = ROOF + RAIL_SURFACE + 0.05;
-    return [
-      [t.a - 0.5, t.a + open / t.slopeA],
-      [t.b - open / t.slopeB, t.b + 0.5],
-    ].map(([from = 0, to = 0]) =>
-      t.alongX
-        ? { minX: from, maxX: to, minZ: t.c - w, maxZ: t.c + w }
-        : { minX: t.c - w, maxX: t.c + w, minZ: from, maxZ: to },
-    );
-  });
+  return lines.flatMap((l) =>
+    l.tunnels.flatMap((t) => {
+      const w = 3.75,
+        // Exactly where the roof drops below the street.
+        open = ROOF + RAIL_SURFACE + 0.05;
+      return [
+        [t.a - 0.5, t.a + open / t.slopeA],
+        [t.b - open / t.slopeB, t.b + 0.5],
+      ].map(([from = 0, to = 0]) =>
+        t.alongX
+          ? { minX: from, maxX: to, minZ: t.c - w, maxZ: t.c + w }
+          : { minX: t.c - w, maxX: t.c + w, minZ: from, maxZ: to },
+      );
+    }),
+  );
 }
-/** The whole underground corridor, stations included: buried city geometry is cleared here. */
+/** Every underground corridor, stations included: buried city geometry is cleared here. */
 export function railTunnelBoxes(lines: RailLine[]): Box[] {
-  return lines.map((l) => {
-    const t = l.tunnel,
-      w = 7.3;
-    return t.alongX
-      ? { minX: t.a, maxX: t.b, minZ: t.c - w, maxZ: t.c + w }
-      : { minX: t.c - w, maxX: t.c + w, minZ: t.a, maxZ: t.b };
-  });
+  return lines.flatMap((l) =>
+    l.tunnels.map((t) => {
+      const w = 7.3;
+      return t.alongX
+        ? { minX: t.a, maxX: t.b, minZ: t.c - w, maxZ: t.c + w }
+        : { minX: t.c - w, maxX: t.c + w, minZ: t.a, maxZ: t.b };
+    }),
+  );
 }
 let trenches: Box[] | null = null;
 /** The open ramps as holes in the street: road vehicles steer round them and cannot enter. */
@@ -765,7 +828,8 @@ export function stepRail(
       fz = Math.cos(p.heading) * motion;
     if (p.y > -0.2) {
       const light = lightAhead(p.x, p.z, fx, fz, clock, false, priority);
-      if (light && light.state !== GREEN)
+      // Yellow is a warning to proceed with care; only a red light brakes the tram.
+      if (light && light.state === RED)
         limit = Math.min(
           limit,
           Math.sqrt(2 * RAIL_BRAKE * Math.max(0, light.dist - TRAIN_LENGTH / 2 - 2)),
