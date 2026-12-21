@@ -12,6 +12,7 @@ import {
   railTunnelEnclosed,
   RAIL_BOARDING_HEIGHT,
   RAIL_OFFSET,
+  RAIL_PLATFORM_CROWD,
   RAIL_PLATFORM_EDGE,
   RAIL_STATION_HALF_LENGTH,
   RAIL_STREET_PLATFORM,
@@ -399,6 +400,74 @@ function tramLaneTexture() {
   tramPaint.anisotropy = 8;
   return tramPaint;
 }
+const SHIRTS = ["#c0453b", "#3f6fb5", "#d9a441", "#4f9a6c", "#7b5ea7", "#e8e4da", "#3a3f4a"];
+let crowd: {
+  parts: { geometry: THREE.BufferGeometry; material: THREE.Material; y: number; tint: boolean }[];
+} | null = null;
+/** Shared shapes for the people on every platform: legs, coat and head. */
+function crowdParts() {
+  return (crowd ??= {
+    parts: [
+      {
+        geometry: new THREE.CylinderGeometry(0.13, 0.1, 0.85, 8),
+        material: new THREE.MeshStandardMaterial({ color: "#23262d", roughness: 0.9 }),
+        y: 0.43,
+        tint: false,
+      },
+      {
+        geometry: new THREE.CapsuleGeometry(0.19, 0.42, 4, 10),
+        material: new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.8 }),
+        y: 1.2,
+        tint: true,
+      },
+      {
+        geometry: new THREE.SphereGeometry(0.12, 12, 10),
+        material: new THREE.MeshStandardMaterial({ color: "#d9a98a", roughness: 0.7 }),
+        y: 1.68,
+        tint: false,
+      },
+    ],
+  });
+}
+/** The people waiting on one platform; they thin out as the tram takes them on. */
+function PlatformCrowd({ stop, seed }: { stop: RailStop; seed: number }) {
+  const meshes = useMemo(() => {
+    const color = new THREE.Color(),
+      m = new THREE.Matrix4();
+    return crowdParts().parts.map((part) => {
+      const mesh = new THREE.InstancedMesh(part.geometry, part.material, RAIL_PLATFORM_CROWD);
+      for (let i = 0; i < RAIL_PLATFORM_CROWD; i++) {
+        // Underground they spread over the wide platform; the street platform is one row deep.
+        const x = stop.underground
+          ? -RAIL_PLATFORM_EDGE - 1.3 - ((i * 7 + seed) % 4) * 0.75
+          : -RAIL_PLATFORM_EDGE - 0.45;
+        const z = stop.underground
+          ? -17 + ((i * 11 + seed * 3) % 34) + (i % 2) * 0.4
+          : -16 + ((i * 5 + seed) % RAIL_PLATFORM_CROWD) * 2.8;
+        mesh.setMatrixAt(i, m.makeTranslation(x, RAIL_BOARDING_HEIGHT + part.y, z));
+        if (part.tint)
+          mesh.setColorAt(i, color.set(SHIRTS[(i + seed) % SHIRTS.length] ?? "#888888"));
+      }
+      mesh.count = 0;
+      mesh.castShadow = !stop.underground;
+      // The station group is hidden with distance; instances need no bounds of their own.
+      mesh.frustumCulled = false;
+      return mesh;
+    });
+  }, [stop.underground, seed]);
+  useEffect(() => () => meshes.forEach((mesh) => mesh.dispose()), [meshes]);
+  useFrame(() => {
+    const count = Math.min(RAIL_PLATFORM_CROWD, stop.waiting);
+    for (const mesh of meshes) mesh.count = count;
+  });
+  return (
+    <group name="Passengers waiting on the platform">
+      {meshes.map((mesh, i) => (
+        <primitive key={i} object={mesh} />
+      ))}
+    </group>
+  );
+}
 const HALL_COLORS = ["#ffffff", "#c9c6bc", "#4c5559", "#f2c230", "#fff6e0", "", "#2fa866"];
 function Station({ line, stop }: { line: RailLine; stop: RailStop }) {
   const p = railPoint(line, stop.s);
@@ -494,6 +563,7 @@ function Station({ line, stop }: { line: RailLine; stop: RailStop }) {
           ))}
         </group>
       )}
+      <PlatformCrowd stop={stop} seed={Math.round(stop.s) % 97} />
       {boards && (
         <mesh geometry={boards} name="Station name boards">
           <meshBasicMaterial map={texture} side={THREE.DoubleSide} />

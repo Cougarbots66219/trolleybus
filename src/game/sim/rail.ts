@@ -32,6 +32,10 @@ export interface RailStop {
   underground: boolean;
   /** The stop on a turning loop where a trip ends. */
   terminal: boolean;
+  /** People on the platform. */
+  waiting: number;
+  /** Seconds towards the next person arriving. */
+  arriving: number;
 }
 export interface RailLine {
   id: string;
@@ -54,6 +58,14 @@ export interface Train {
   /** Stops in the player's trip; automatic trams circulate without end. */
   goal: number;
   complete: boolean;
+  /** People on board. */
+  passengers: number;
+  /** Everyone who has boarded this tram since it set off. */
+  carried: number;
+  /** Still to get off, then still to get on, while the doors are open. */
+  toAlight: number;
+  toBoard: number;
+  boardTimer: number;
 }
 export interface Rail {
   lines: RailLine[];
@@ -308,6 +320,19 @@ export function createRail(): Rail {
       tunnel: plan.tunnel,
       stations: [],
     };
+    /** Street stops already placed: two transit-only stop lanes must never lie side by side. */
+    const street: { x: number; z: number }[] = [];
+    const besideAnother = (at: number) => {
+      const p = flat(line, at);
+      return street.some((o) => {
+        const along = (o.x - p.x) * Math.sin(p.heading) + (o.z - p.z) * Math.cos(p.heading),
+          across = (o.x - p.x) * Math.cos(p.heading) - (o.z - p.z) * Math.sin(p.heading);
+        return (
+          Math.abs(across) < 12 &&
+          Math.abs(along) < RAIL_STREET_PLATFORM + 2 * RAIL_TRANSIT_LANE_RUN + 2
+        );
+      });
+    };
     const place = (x: number, z: number, heading: number, terminal: boolean, fixed = false) => {
       const half = RAIL_STATION_HALF_LENGTH;
       const on = trackS(line, x, z, heading);
@@ -318,14 +343,17 @@ export function createRail(): Rail {
             (at) =>
               levelAndStraight(line, at, half + 4) &&
               (railUnderground(line, at) ||
-                !crossingNear(line, at, RAIL_STREET_PLATFORM / 2 + 1, 2)),
+                (!crossingNear(line, at, RAIL_STREET_PLATFORM / 2 + 1, 2) && !besideAnother(at))),
           );
       const p = flat(line, s);
+      if (!railUnderground(line, s)) street.push({ x: p.x, z: p.z });
       line.stations.push({
         s: mod(s, line.length),
         name: crossStreets(p.x, p.z, Math.abs(Math.cos(p.heading)) > 0.5),
         underground: railUnderground(line, s),
         terminal,
+        waiting: 0,
+        arriving: 0,
       });
       return p;
     };
@@ -343,12 +371,21 @@ export function createRail(): Rail {
           z = z0 + uz * at;
         // Outbound keeps right of the centre line; inbound is its mirror.
         const out = place(x - Math.cos(h) * o, z + Math.sin(h) * o, h, false);
-        // The inbound platform faces the outbound one across both tracks.
-        place(out.x + Math.cos(h) * 2 * o, out.z - Math.sin(h) * 2 * o, h + Math.PI, false, true);
+        // Underground the inbound platform faces the outbound one across both tracks; on the
+        // street the two are staggered, so their transit-only lanes are never side by side.
+        place(
+          out.x + Math.cos(h) * 2 * o,
+          out.z - Math.sin(h) * 2 * o,
+          h + Math.PI,
+          false,
+          heightAt(line, out.x, out.z) < -0.2,
+        );
       }
     }
     for (const [x = 0, z = 0, h = 0] of plan.loops) place(x, z, h, true);
     line.stations.sort((a, b) => a.s - b.s);
+    // Platforms start with a few people; terminals are where the crowds gather.
+    line.stations.forEach((st, i) => (st.waiting = (st.terminal ? 5 : 1) + ((i * 5) % 6)));
     return line;
   });
   const trains = lines.flatMap((l, line) => {
@@ -376,6 +413,11 @@ function newTrain(l: RailLine, line: number, start: number, goal: number): Train
     served: 0,
     goal,
     complete: false,
+    passengers: 0,
+    carried: 0,
+    toAlight: 0,
+    toBoard: 0,
+    boardTimer: 0,
   };
 }
 /** The turning-loop stop this tram is heading for. */
@@ -531,6 +573,11 @@ export function railTransitLanes(lines: RailLine[]): Box[] {
       }),
   );
 }
+let transitOnly: Box[] | null = null;
+/** The tram-only lanes at street stops, for rules that must not put another transit lane beside one. */
+export function railTransitOnly(): Box[] {
+  return (transitOnly ??= railTransitLanes(createRail().lines));
+}
 let keepOut: Box[] | null = null;
 /** Everything road traffic steers round: the open ramps and the transit-only lanes at street stops. */
 export function railKeepOut(): Box[] {
@@ -540,6 +587,28 @@ export function railKeepOut(): Box[] {
   }
   return keepOut;
 }
+/** Standing and seated room in the five-section tram. */
+export const TRAM_CAPACITY = 150;
+/** Most people a platform holds, and how often another turns up. */
+export const RAIL_PLATFORM_CROWD = 12;
+export const RAIL_ARRIVAL_EVERY = 9;
+/** Seconds per person through the doors; several doors work at once. */
+export const TRAM_BOARD_INTERVAL = 0.3;
+/** Works out who gets off and on as the doors open at a station. */
+function openDoors(t: Train, st: RailStop | undefined) {
+  t.doors = true;
+  t.dwell = 0;
+  t.boardTimer = 0;
+  // Everyone leaves at the end of the line; elsewhere about a third of the riders do.
+  t.toAlight = st?.terminal
+    ? t.passengers
+    : t.passengers > 0
+      ? Math.max(1, Math.round(t.passengers * 0.35))
+      : 0;
+  t.toBoard = Math.min(st?.waiting ?? 0, TRAM_CAPACITY - (t.passengers - t.toAlight));
+}
+/** True while people are still getting off or on. */
+export const tramBoarding = (t: Train) => t.doors && t.toAlight + t.toBoard > 0;
 const reversing = (t: Train, player: boolean) =>
   player && (t.v < -0.05 || (Math.abs(t.v) <= 0.05 && t.gear === -1));
 /** Surface trams share bus priority; underground trains never request street greens. */
@@ -597,9 +666,12 @@ export function trainDoors(r: Rail): boolean {
   if (!t || !l || Math.abs(t.v) > 0.15) return false;
   const st = l.stations[t.next];
   if (!t.doors && (!st || Math.abs(wrap(t.s - st.s, l.length)) > 6)) return false;
-  if (t.doors && t.dwell < 5) return false;
-  t.doors = !t.doors;
-  if (!t.doors) advanceStation(t, l);
+  if (t.doors && (t.dwell < 5 || tramBoarding(t))) return false;
+  if (!t.doors) openDoors(t, st);
+  else {
+    t.doors = false;
+    advanceStation(t, l);
+  }
   return true;
 }
 /** Reverse changes motion, never the track or the ordered trip stops. */
@@ -632,6 +704,15 @@ export function stepRail(
   priority?: TransitPriority,
   hazards: { x: number; z: number; r: number }[] = [],
 ) {
+  // People keep turning up on every platform, wherever the trams are.
+  for (const l of r.lines)
+    for (const st of l.stations) {
+      st.arriving += dt;
+      while (st.arriving >= RAIL_ARRIVAL_EVERY) {
+        st.arriving -= RAIL_ARRIVAL_EVERY;
+        if (st.waiting < RAIL_PLATFORM_CROWD) st.waiting++;
+      }
+    }
   for (let i = 0; i < r.trains.length; i++) {
     const t = r.trains[i];
     const l = t && r.lines[t.line];
@@ -641,7 +722,23 @@ export function stepRail(
     if (t.doors) {
       t.v = 0;
       t.dwell += dt;
-      if (!player && t.dwell >= 7) {
+      const at = l.stations[t.next];
+      t.boardTimer += dt;
+      while (t.boardTimer >= TRAM_BOARD_INTERVAL && tramBoarding(t)) {
+        t.boardTimer -= TRAM_BOARD_INTERVAL;
+        if (t.toAlight > 0) {
+          t.toAlight--;
+          t.passengers--;
+        } else {
+          t.toBoard--;
+          if (at && at.waiting > 0) {
+            at.waiting--;
+            t.passengers++;
+            t.carried++;
+          }
+        }
+      }
+      if (!player && t.dwell >= 7 && !tramBoarding(t)) {
         t.doors = false;
         advanceStation(t, l);
       }
@@ -700,7 +797,7 @@ export function stepRail(
     if (!player && gap <= 1.2 && gap >= -1 && t.v < 0.5) {
       t.s = st?.s ?? t.s;
       t.v = 0;
-      t.doors = true;
+      openDoors(t, st);
     }
   }
 }

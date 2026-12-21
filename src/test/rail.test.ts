@@ -129,7 +129,8 @@ describe("mixed rail service", () => {
         expect(stop.underground).toBe(track.y < -0.2);
         expect(!!railStationAt(l, stop.s)).toBe(stop.underground);
         if (stop.terminal) continue;
-        // The opposite platform faces this one: outer sides, never a shared island.
+        if (!stop.underground) continue;
+        // Underground the opposite platform faces this one: outer sides, never a shared island.
         const twin = l.stations.find((o) => {
           const p = railPoint(l, o.s);
           return o !== stop && Math.hypot(p.x - track.x, p.z - track.z) < 2 * RAIL_OFFSET + 0.1;

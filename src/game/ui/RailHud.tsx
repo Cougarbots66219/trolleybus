@@ -1,10 +1,18 @@
 import { useEffect, useState } from "react";
 import { getGame, setUi, useUi, input, nextCamera } from "../store";
-import { Camera, DoorOpen, Zap } from "lucide-react";
+import { Camera, DoorOpen, Users, Zap } from "lucide-react";
 import { GearSelector, Hold, panel } from "./Hud";
 import { Minimap } from "./Minimap";
 import { distanceLabel, speedUnit, speedValue } from "../sim/units";
-import { continueTrain, driveTrain, railDestination, trainDoors, railHeight } from "../sim/rail";
+import {
+  continueTrain,
+  driveTrain,
+  railDestination,
+  trainDoors,
+  railHeight,
+  tramBoarding,
+  TRAM_CAPACITY,
+} from "../sim/rail";
 import { createGame } from "../sim/game";
 export function RailHud() {
   const ui = useUi();
@@ -32,7 +40,7 @@ export function RailHud() {
             {t.complete ? "Rail trip complete" : "Train paused"}
           </h2>
           <p className="my-4">
-            {l.id} {l.name} · {t.served} stations served
+            {l.id} {l.name} · {t.served} stations served · {t.carried} passengers carried
           </p>
           <div className="flex flex-wrap gap-3">
             <button
@@ -77,6 +85,7 @@ export function RailHud() {
             <span className="text-primary">
               {underground ? "Underground section" : "Street light rail"}
             </span>
+            <span className="text-muted-foreground">{st?.waiting ?? 0} waiting</span>
           </div>
         </div>
       </div>
@@ -101,9 +110,13 @@ export function RailHud() {
         {(t.doors || (atStation && Math.abs(t.v) < 0.15)) && (
           <div role="status" className={`${panel} px-4 py-2 text-center text-sm text-primary`}>
             {t.doors
-              ? t.dwell < 5
-                ? `Doors open · ${Math.max(0, Math.ceil(5 - t.dwell))}s service remaining`
-                : "Press F to close the doors"
+              ? tramBoarding(t)
+                ? t.toAlight > 0
+                  ? `Passengers getting off · ${t.toAlight} to go`
+                  : `Passengers boarding · ${t.toBoard} to go`
+                : t.dwell < 5
+                  ? `Doors open · ${Math.max(0, Math.ceil(5 - t.dwell))}s service remaining`
+                  : "Press F to close the doors"
               : "Press F to open the doors"}
           </div>
         )}
@@ -133,6 +146,12 @@ export function RailHud() {
             <Zap className="h-4 w-4 text-line" /> Power
           </dt>
           <dd className="text-right font-mono font-semibold text-line">ELECTRIC</dd>
+          <dt className="flex items-center gap-1.5 text-muted-foreground">
+            <Users className="h-4 w-4" /> Passengers
+          </dt>
+          <dd className="text-right font-mono font-semibold">
+            {t.passengers}/{TRAM_CAPACITY}
+          </dd>
           <dt className="text-muted-foreground">Section</dt>
           <dd className="text-right font-mono text-primary">{underground ? "TUNNEL" : "STREET"}</dd>
           <dt className="flex items-center gap-1.5 text-muted-foreground">
@@ -159,6 +178,7 @@ export function RailHud() {
         <div className="mt-1 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
           Stations served
         </div>
+        <div className="mt-1 font-mono text-sm">{t.carried} passengers carried</div>
         <p className="mt-3 text-xs text-muted-foreground">
           Z/X: gear · 1/2/3: R/N/D (stop first)
           <br />

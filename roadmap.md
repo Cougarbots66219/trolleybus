@@ -109,3 +109,5 @@
 - [x] Tunnel shell meets underground station end walls with no gap — checked in the running game on J and K
 - [x] Make the lane with a tram station a transit-only lane — tested; seen in the running game on J and K
 - [x] Tunnel mouths on the ramps have a headwall and the roof starts exactly at the street opening — seen in the running game
+- [x] Add passengers to the trams — tested; boarding seen in the running game
+- [x] Never two transit-only lanes next to each other — tested; staggered street stops seen in the running game
