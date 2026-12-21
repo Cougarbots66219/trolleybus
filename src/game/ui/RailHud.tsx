@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getGame, setUi, useUi, input, nextCamera } from "../store";
 import { Camera, DoorOpen, Users, Zap } from "lucide-react";
-import { GearSelector, Hold, panel } from "./Hud";
+import { GearSelector, Hold, RemoveTrafficButton, panel } from "./Hud";
 import { Minimap } from "./Minimap";
 import { distanceLabel, speedUnit, speedValue } from "../sim/units";
 import {
@@ -124,6 +124,14 @@ export function RailHud() {
               : "Press F to open the doors"}
           </div>
         )}
+        {g.toast && g.toast.until > g.clock && (
+          <div
+            role="status"
+            className={`${panel} max-w-xl px-4 py-2 text-center text-sm ${g.toast.tone === "good" ? "text-success" : g.toast.tone === "bad" ? "text-destructive" : "text-foreground"}`}
+          >
+            {g.toast.text}
+          </div>
+        )}
       </div>
       <div
         className={`${panel} absolute bottom-3 left-3 w-60 p-3 sm:bottom-4 sm:left-4 sm:w-72 sm:p-4`}
@@ -193,6 +201,7 @@ export function RailHud() {
           <span className="font-mono font-semibold">{t.served}/{t.goal}</span>
         </div>
         <div className="mt-1 font-mono text-sm">{t.carried} passengers carried</div>
+        <RemoveTrafficButton />
         <p className="mt-3 text-xs text-muted-foreground">
           Z/X: gear · 1/2/3: R/N/D (stop first)
           <br />

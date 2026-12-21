@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Add Remove traffic to trolleybus and tram controls — nearby cars, bikes and buses removed without a fine; trains untouched; junction reservations released; desktop, tram and touch controls checked live; all 169 game tests pass
+
 - [x] Match tram passenger/fare earnings to the bus — $2.90 per boarding passenger; earnings display and pause summary checked live; all game tests pass
 
 - [x] Fix tram tunnel entrances: no cars or crossing streets over the open ramp, no holes in the street above the tunnel — ramps now fit between crossing streets; checked live on both lines

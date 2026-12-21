@@ -16,6 +16,7 @@ import { fleetPoleContacts } from "../sim/traffic";
 import { frameFx, getGame, getUi } from "../store";
 
 const CAR_URLS = [carRed.url, carYellow.url, carGreen.url, carPurple.url];
+const FLEET_ROUTES = ["1", "14", "22", "30"];
 const CAR_SCALE = 1.62;
 const BLINKER_BOX = new THREE.BoxGeometry(0.28, 0.2, 0.28);
 const BLINKER_MAT = new THREE.MeshBasicMaterial({ color: "#ff9a1a", toneMapped: false });
@@ -35,7 +36,7 @@ export function TrafficView() {
             .traffic.cars.map((car, i) => ({ car, i }))
             .filter(({ car }) =>
               look >= 4
-                ? car.kind === "bus" && car.route === ["1", "14", "22", "30"][look - 4]
+                ? car.kind === "bus" && car.route === FLEET_ROUTES[look - 4]
                 : car.kind === "car" && car.look % 4 === look,
             )
             .map(({ i }) => i);
@@ -284,36 +285,47 @@ export function TrafficView() {
         fleetRig.bases.setMatrixAt(pole++, transform.matrix);
       }
     }
-    for (const mesh of [fleetRig.rods, fleetRig.shoes, fleetRig.bases])
+    for (const mesh of [fleetRig.rods, fleetRig.shoes, fleetRig.bases]) {
+      mesh.count = pole;
       mesh.instanceMatrix.needsUpdate = true;
-    for (const batch of batches) {
-      for (const [instance, index] of batch.cars.entries()) {
-        const car = g.traffic.cars[index];
-        if (!car) continue;
-        transform.position.set(car.x, 0, car.z);
-        transform.rotation.set(0, car.heading, 0);
-        transform.scale.setScalar(car.kind === "bus" ? 1 : CAR_SCALE);
-        transform.updateMatrix();
-        for (const mesh of batch.meshes) mesh.setMatrixAt(instance, transform.matrix);
-        for (const side of [1, -1])
-          for (const end of [1, -1]) {
-            const on = (g.clock * 1.5) % 1 < 0.5 && car.signal === (side === 1 ? -1 : 1);
-            const x = side * (car.kind === "bus" ? 1.25 : 0.86),
-              z = end * (car.kind === "bus" ? 6.1 : 1.95);
-            transform.position.set(
-              car.x + Math.cos(car.heading) * x + Math.sin(car.heading) * z,
-              0.72,
-              car.z - Math.sin(car.heading) * x + Math.cos(car.heading) * z,
-            );
-            transform.scale.setScalar(on ? 1 : 0);
-            transform.updateMatrix();
-            lamps.setMatrixAt(lamp++, transform.matrix);
-          }
-      }
-      batch.meshes.forEach((mesh) => {
-        mesh.instanceMatrix.needsUpdate = true;
-      });
     }
+    // The emergency traffic button can remove any vehicle. Rebuild the instance lists from the
+    // live array so no removed car remains drawn and no index changes hands to the wrong model.
+    const used = batches.map(() => 0);
+    for (const car of g.traffic.cars) {
+      if (car.kind === "bike") continue;
+      const look =
+        car.kind === "bus" ? 4 + Math.max(0, FLEET_ROUTES.indexOf(car.route)) : car.look % 4;
+      const batch = batches[look];
+      if (!batch) continue;
+      const instance = used[look] ?? 0;
+      used[look] = instance + 1;
+      transform.position.set(car.x, 0, car.z);
+      transform.rotation.set(0, car.heading, 0);
+      transform.scale.setScalar(car.kind === "bus" ? 1 : CAR_SCALE);
+      transform.updateMatrix();
+      for (const mesh of batch.meshes) mesh.setMatrixAt(instance, transform.matrix);
+      for (const side of [1, -1])
+        for (const end of [1, -1]) {
+          const on = (g.clock * 1.5) % 1 < 0.5 && car.signal === (side === 1 ? -1 : 1);
+          const x = side * (car.kind === "bus" ? 1.25 : 0.86),
+            z = end * (car.kind === "bus" ? 6.1 : 1.95);
+          transform.position.set(
+            car.x + Math.cos(car.heading) * x + Math.sin(car.heading) * z,
+            0.72,
+            car.z - Math.sin(car.heading) * x + Math.cos(car.heading) * z,
+          );
+          transform.scale.setScalar(on ? 1 : 0);
+          transform.updateMatrix();
+          lamps.setMatrixAt(lamp++, transform.matrix);
+        }
+    }
+    batches.forEach((batch, look) => {
+      for (const mesh of batch.meshes) {
+        mesh.count = used[look] ?? 0;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    });
     lamps.count = lamp;
     lamps.instanceMatrix.needsUpdate = true;
     lamps.frustumCulled = false;

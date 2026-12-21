@@ -7,6 +7,7 @@ import {
   OctagonAlert,
   Camera,
   DoorOpen,
+  TrafficCone,
   Users,
   Zap,
   ZapOff,
@@ -18,6 +19,7 @@ import { CURVE_WARN_SPEED, WARN_SWING } from "../sim/bus";
 import {
   CAPACITY,
   mayPassStop,
+  actionClearTraffic,
   actionDewire,
   actionDoors,
   actionGear,
@@ -140,6 +142,29 @@ export function GearSelector({ gear }: { gear: number }) {
         </button>
       ))}
     </div>
+  );
+}
+
+/** Emergency escape from a road-traffic jam, shared by the trolleybus and tram. */
+export function RemoveTrafficButton({ compact = false }: { compact?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label="Remove traffic"
+      title="Remove nearby cars, bikes and other buses"
+      onClick={(e) => {
+        actionClearTraffic(getGame());
+        e.currentTarget.blur();
+      }}
+      className={
+        compact
+          ? "pointer-events-auto flex h-11 w-11 items-center justify-center rounded-md border border-border bg-card text-primary backdrop-blur-md active:bg-primary active:text-primary-foreground"
+          : "pointer-events-auto mt-3 flex w-full items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 py-1.5 text-sm font-semibold text-secondary-foreground transition-colors hover:bg-accent"
+      }
+    >
+      <TrafficCone className="h-4 w-4 shrink-0" />
+      {!compact && <span>Remove traffic</span>}
+    </button>
   );
 }
 
@@ -610,6 +635,7 @@ export function Hud() {
             {s.served}/{s.tripStops}
           </span>
         </div>
+        <RemoveTrafficButton />
         <div className="mt-3 hidden border-t border-border pt-2 text-[0.7rem] leading-relaxed text-muted-foreground pointer-fine:block">
           <b className="text-foreground">Z/X</b> gear · <b className="text-foreground">Q/E</b>{" "}
           signal · <b className="text-foreground">F</b> doors · <b className="text-foreground">V</b>{" "}
@@ -660,6 +686,7 @@ export function Hud() {
           >
             <Camera className="h-5 w-5" />
           </button>
+          <RemoveTrafficButton compact />
         </div>
         <div className="flex gap-2">
           <Hold label="Brake" on={(d) => (input.brake = d ? 1 : 0)}>

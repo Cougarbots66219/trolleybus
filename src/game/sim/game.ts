@@ -976,6 +976,35 @@ export function actionSignal(g: Game, s: Signal) {
   updateNav(g);
 }
 
+/** Emergency jam recovery: remove road vehicles around whichever vehicle the player drives. */
+export const CLEAR_TRAFFIC_RADIUS = 120;
+export function actionClearTraffic(g: Game): number {
+  const train = g.mode === "train" ? g.rail.trains[g.rail.player ?? -1] : undefined;
+  const line = train && g.rail.lines[train.line];
+  const focus = train && line ? railPoint(line, train.s) : g.bus;
+  const before = g.traffic.cars.length;
+  g.traffic.cars = g.traffic.cars.filter(
+    (c) => Math.hypot(c.x - focus.x, c.z - focus.z) > CLEAR_TRAFFIC_RADIUS,
+  );
+  const removed = before - g.traffic.cars.length;
+  if (removed > 0) {
+    // A removed vehicle must not leave a junction permanently reserved.
+    for (const lock of g.traffic.locks) {
+      lock.h = -1;
+      lock.n = 0;
+    }
+  }
+  say(
+    g,
+    removed > 0
+      ? `Removed ${removed} nearby ${removed === 1 ? "vehicle" : "vehicles"}. Traffic ahead is clear.`
+      : "No nearby traffic to remove.",
+    removed > 0 ? "good" : "info",
+    4,
+  );
+  return removed;
+}
+
 /** T: call the tow truck: onto nearby wires with room for the whole bus, at a price. */
 export function actionTow(g: Game) {
   const b = g.bus;
