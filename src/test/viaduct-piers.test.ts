@@ -49,7 +49,8 @@ describe("elevated railway piers", () => {
     const heading = alongAvenue ? 0 : Math.PI / 2;
     const fx = Math.sin(heading),
       fz = Math.cos(heading);
-    const b = createBus(x - fx * 11 + fz * 3, z - fz * 11 - fx * 3, heading);
+    // The model's median streetlights sit 2 m off centre; use the clear lane outside them.
+    const b = createBus(x - fx * 11 + fz * 4, z - fz * 11 - fx * 4, heading);
     for (let i = 0; i < 300; i++)
       stepBus(b, net, { throttle: 1, brake: 0, steer: 0, handbrake: false }, 1 / 30);
     expect((b.x - x) * fx + (b.z - z) * fz).toBeGreaterThan(10);

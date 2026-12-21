@@ -1,13 +1,22 @@
-import { BROADWAY_RAIL_RESERVE as b } from "../sim/road-closures";
+import { ROAD_CLOSURES } from "../sim/road-closures";
+import type { Box } from "../sim/world";
 
 /** Railway ballast and concrete barriers replace the removed road, without leaving a void. */
 export function RoadClosures() {
+  return (
+    <group name="Railway reserves">
+      {ROAD_CLOSURES.map((b) => <RailReserve key={b.minX} box={b} />)}
+    </group>
+  );
+}
+
+function RailReserve({ box: b }: { box: Box }) {
   const x = (b.minX + b.maxX) / 2,
     z = (b.minZ + b.maxZ) / 2;
   const width = b.maxX - b.minX,
     length = b.maxZ - b.minZ;
   return (
-    <group name="Broadway railway reserve">
+    <group name="Railway reserve">
       <mesh position={[x, 0.04, z]}>
         <boxGeometry args={[width, 0.12, length]} />
         <meshStandardMaterial color="#706f64" roughness={1} />

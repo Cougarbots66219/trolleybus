@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { BROADWAY_RAIL_RESERVE as b, roadConnectionOpen } from "@/game/sim/road-closures";
+import { BROADWAY_RAIL_RESERVE, LEXINGTON_RAIL_RESERVE, roadConnectionOpen } from "@/game/sim/road-closures";
 import { NAMED_STREETS } from "@/game/sim/streets";
 import { createGame } from "@/game/sim/game";
 import { createBus, stepBus } from "@/game/sim/bus";
 
-describe("Broadway railway reserve", () => {
+describe.each([
+  ["Broadway", BROADWAY_RAIL_RESERVE],
+  ["Lexington", LEXINGTON_RAIL_RESERVE],
+] as const)("%s railway reserve", (_name, b) => {
   it("closes both 18th and Liberty through Broadway and the road below the tracks", () => {
     const x = (b.minX + b.maxX) / 2;
     const eighteenth = NAMED_STREETS.find((s) => s.name === "18th St")!;

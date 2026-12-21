@@ -4,6 +4,7 @@ import { type Network, type Sample, pointAt } from "./network";
 import { BOUNDS, OBSTACLES, type Box } from "./world";
 import { railElevatedApproaches, railTrenches, railViaductPiers } from "./rail";
 import { ROAD_CLOSURES } from "./road-closures";
+import { nearbyLightPosts } from "./signal-fixtures";
 
 let solidBoxes: Box[] | null = null;
 /** Buildings, hall walls and the open tram ramps: nothing a bus may drive into. */
@@ -456,6 +457,7 @@ const CIRCLE_R = BUS_BODY_RADIUS;
 function collide(b: Bus, extra: readonly { x: number; z: number; r: number }[]) {
   const fx = fwdX(b);
   const fz = fwdZ(b);
+  const obstacles = [...solid(), ...nearbyLightPosts(b.x, b.z)];
   let hit = 0;
   let sumX = 0;
   let sumZ = 0;
@@ -473,7 +475,7 @@ function collide(b: Bus, extra: readonly { x: number; z: number; r: number }[]) 
     if (cx > BOUNDS.maxX - CIRCLE_R) push(BOUNDS.maxX - CIRCLE_R - cx, 0);
     if (cz < BOUNDS.minZ + CIRCLE_R) push(0, BOUNDS.minZ + CIRCLE_R - cz);
     if (cz > BOUNDS.maxZ - CIRCLE_R) push(0, BOUNDS.maxZ - CIRCLE_R - cz);
-    for (const o of solid()) {
+    for (const o of obstacles) {
       if (
         cx < o.minX - CIRCLE_R ||
         cx > o.maxX + CIRCLE_R ||

@@ -1,4 +1,4 @@
-import type { RoadSpec } from "./world";
+import { AVENUES, STREETS, LAMPS, overlapsTerminal, type RoadSpec, type Box } from "./world";
 
 /** Shared by the overhead signals and their street-name blades; posts stay behind the kerb. */
 // Keep the bottom of both through and left-turn housings above the wire span cables.
@@ -25,4 +25,39 @@ export function signalPolePosition(avenue: RoadSpec, street: RoadSpec, heading: 
     throughShift: road.w / 4 - side,
     leftShift: SIGNAL_INNER_OFFSET - side,
   };
+}
+
+/** Only the ground posts collide, never the elevated lamps or arms over an open lane. */
+export const STREETLIGHT_POST_HALF_WIDTH = 0.16;
+export const SIGNAL_POST_HALF_WIDTH = 0.07;
+const POST_CELL = 64;
+let postCells: Map<string, Box[]> | null = null;
+function postBox(x: number, z: number, half: number): Box {
+  return { minX: x - half, maxX: x + half, minZ: z - half, maxZ: z + half };
+}
+
+/** Spatially indexed posts keep citywide collision checks local to the vehicle. */
+export function nearbyLightPosts(x: number, z: number): readonly Box[] {
+  if (!postCells) {
+    postCells = new Map();
+    const add = (b: Box) => {
+      const key = `${Math.floor((b.minX + b.maxX) / 2 / POST_CELL)}:${Math.floor((b.minZ + b.maxZ) / 2 / POST_CELL)}`;
+      const cell = postCells!.get(key) ?? [];
+      cell.push(b);
+      postCells!.set(key, cell);
+    };
+    for (const p of LAMPS) {
+      const b = postBox(p.x, p.z, STREETLIGHT_POST_HALF_WIDTH);
+      if (!overlapsTerminal(b)) add(b);
+    }
+    for (const a of AVENUES) for (const s of STREETS) for (let h = 0; h < 4; h++) {
+      const p = signalPolePosition(a, s, h);
+      add(postBox(p.x, p.z, SIGNAL_POST_HALF_WIDTH));
+    }
+  }
+  const ix = Math.floor(x / POST_CELL), iz = Math.floor(z / POST_CELL);
+  const nearby: Box[] = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
+    nearby.push(...(postCells.get(`${ix + dx}:${iz + dz}`) ?? []));
+  return nearby;
 }

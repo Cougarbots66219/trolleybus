@@ -18,6 +18,20 @@ import { createTransitPriority } from "@/game/sim/signals";
 
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 describe("corner rail extensions and Grand Central", () => {
+  it("adds two elevated Chambers Street stops with straight, level boarding", () => {
+    const l = createRail().lines[0]!;
+    expect(l.stations.filter((st) => railHeight(l, st.s) > 5)).toHaveLength(5);
+    for (const name of ["Lexington Av & Chambers St", "Broadway & Chambers St"]) {
+      const st = l.stations.find((s) => s.name === name)!;
+      expect(st).toBeDefined();
+      expect(st.terminal).toBe(false);
+      expect(st.underground).toBe(false);
+      for (let d = -22; d <= 22; d++) {
+        expect(railHeight(l, st.s + d)).toBeCloseTo(14.12);
+        expect(railCurve(l, st.s + d)).toBe(0);
+      }
+    }
+  });
   it("takes K northwest and J southwest and northeast on the north-up map", () => {
     const r = createRail();
     const points = (line: number) =>

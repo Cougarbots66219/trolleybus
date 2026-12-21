@@ -317,6 +317,20 @@ export function createRail(): Rail {
       named: [
         {
           x: A("Lexington Av") + o,
+          z: S("Chambers St") - 74,
+          h: Math.PI,
+          name: "Lexington Av & Chambers St",
+          terminal: false,
+        },
+        {
+          x: A("Broadway") - o,
+          z: S("Chambers St") + 74,
+          h: 0,
+          name: "Broadway & Chambers St",
+          terminal: false,
+        },
+        {
+          x: A("Lexington Av") + o,
           z: S("Fulton St") - 74,
           h: Math.PI,
           name: "Lexington Av & Fulton St",

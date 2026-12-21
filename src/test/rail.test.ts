@@ -319,8 +319,10 @@ describe("mixed rail service", () => {
     driveTrain(r, 0);
     const t = r.trains[0]!,
       l = r.lines[0]!;
-    t.s = l.stations[2]!.s + 150;
-    t.next = 3;
+    // Exercise gears on elevated track, independent of street signal phases or stop ordering.
+    const station = l.stations.findIndex((st) => st.name === "Lexington Av & Fulton St");
+    t.s = l.stations[station]!.s + 100;
+    t.next = station + 1;
     const start = t.s,
       position = railPoint(l, t.s);
     expect(selectTrainGear(r, -1)).toBe(true);

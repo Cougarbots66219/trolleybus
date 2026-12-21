@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Mirror Broadway's 18th and Liberty closures and railway reserve at Lexington — traffic and collision tests pass; barrier and stopped bus checked live
+- [x] Make streetlight and overhead-signal posts solid — mirrored-post, signal-post and open-lane tests pass; stopped bus checked live
+- [x] Add two more elevated J stops — Broadway and Lexington at Chambers Street; straight level platforms tested and both stops seen live
 - [x] Move elevated railway pylons out of driving lanes and intersections, and make them solid — median placement, crosswalk clearance, four-direction collision and adjacent-lane tests; live bus stopped at a pier
 - [x] Close through access at 18th and Broadway and replace the road under J between 18th and Liberty with a railway reserve — traffic links removed, bus collision tested and reserve seen live
 - [x] Close Liberty through access at Broadway too — extended reserve and barriers; live bus stops at Liberty's closed end
