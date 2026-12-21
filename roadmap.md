@@ -1,5 +1,8 @@
 # Roadmap
 
+- [ ] Add a bus depot and an end-of-route choice to continue or go to the depot — depot travel choice pending
+- [ ] Add a light-rail or underground line — rail type and player role pending
+
 - [x] Lower the cab camera for overhead stoplight visibility
 - [x] Make the arrow above an optional stop red and check required stops keep their normal color
 
