@@ -503,6 +503,43 @@ let trenches: Box[] | null = null;
 export function railTrenches(): Box[] {
   return (trenches ??= railPortals(createRail().lines));
 }
+/** The transit-only lane at a street stop runs this far beyond each end of the platform. */
+export const RAIL_TRANSIT_LANE_RUN = 4;
+/** Its sides, in metres right of the track centre: the tram's own lane out to the back of the platform. */
+export const RAIL_TRANSIT_LANE_SIDES = [-1.6, RAIL_PLATFORM_EDGE + 0.9] as const;
+/** The lane beside every street platform, reserved for trams. */
+export function railTransitLanes(lines: RailLine[]): Box[] {
+  const half = RAIL_STREET_PLATFORM / 2 + RAIL_TRANSIT_LANE_RUN;
+  return lines.flatMap((l) =>
+    l.stations
+      .filter((st) => !st.underground)
+      .map((st) => {
+        const xs: number[] = [],
+          zs: number[] = [];
+        for (const along of [-half, half])
+          for (const right of RAIL_TRANSIT_LANE_SIDES) {
+            const p = railOffset(l, st.s + along, right);
+            xs.push(p.x);
+            zs.push(p.z);
+          }
+        return {
+          minX: Math.min(...xs),
+          maxX: Math.max(...xs),
+          minZ: Math.min(...zs),
+          maxZ: Math.max(...zs),
+        };
+      }),
+  );
+}
+let keepOut: Box[] | null = null;
+/** Everything road traffic steers round: the open ramps and the transit-only lanes at street stops. */
+export function railKeepOut(): Box[] {
+  if (!keepOut) {
+    const lines = createRail().lines;
+    keepOut = [...railPortals(lines), ...railTransitLanes(lines)];
+  }
+  return keepOut;
+}
 const reversing = (t: Train, player: boolean) =>
   player && (t.v < -0.05 || (Math.abs(t.v) <= 0.05 && t.gear === -1));
 /** Surface trams share bus priority; underground trains never request street greens. */

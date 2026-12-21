@@ -16,6 +16,8 @@ import {
   RAIL_STATION_HALF_LENGTH,
   RAIL_STREET_PLATFORM,
   RAIL_SURFACE,
+  RAIL_TRANSIT_LANE_RUN,
+  RAIL_TRANSIT_LANE_SIDES,
   type RailLine,
   type RailStop,
 } from "../sim/rail";
@@ -108,10 +110,24 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
           st.s + turn + RAIL_STATION_HALF_LENGTH,
         ]),
       );
+    // Likewise the roof starts exactly where the street above stops being cut away.
+    const roofEdge = (a: number, b: number) => {
+      const roofed = railTunnelEnclosed(line, a + 1e-3);
+      if (roofed === railTunnelEnclosed(line, b - 1e-3)) return b;
+      let lo = a,
+        hi = b;
+      for (let i = 0; i < 24; i++) {
+        const m = (lo + hi) / 2;
+        if (railTunnelEnclosed(line, m) === roofed) lo = m;
+        else hi = m;
+      }
+      return hi - a > 0.02 ? hi : b;
+    };
     let s = from;
     while (s < to) {
       const step = Math.min(to, s + (railCurve(line, s) || railCurve(line, s + 5) ? 2 : 5)),
-        end = hallEnds.reduce((e, at) => (at > s + 1e-6 && at < e ? at : e), step),
+        hallEnd = hallEnds.reduce((e, at) => (at > s + 1e-6 && at < e ? at : e), step),
+        end = roofEdge(s, hallEnd),
         mid = (s + end) / 2,
         y = railHeight(line, mid),
         len = end - s;
@@ -126,6 +142,19 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
           const wallHeight = enclosed ? 3.3 : RAIL_SURFACE - y + 1.05;
           localBox(1, mid, C - 3.6, wallHeight / 2 - 0.15, 0.25, wallHeight, len + 0.03);
           if (enclosed) arch(mid, len, false);
+          // A headwall closes the space between the arch and the street at each tunnel mouth.
+          if (enclosed)
+            for (const at of [s, end]) {
+              const outside = at === s ? at - 0.05 : at + 0.05;
+              if (railTunnelEnclosed(line, outside) || railStationAt(line, outside)) continue;
+              const top = RAIL_SURFACE - railHeight(line, at) + 1.05;
+              for (let k = 0; k < 8; k++) {
+                const x0 = -3.6 + k * 0.45,
+                  bottom = 3.15 + 2.55 * Math.sqrt(1 - (x0 / 3.6) ** 2);
+                if (top > bottom)
+                  localBox(1, at, C + x0 + 0.225, (top + bottom) / 2, 0.46, top - bottom, 0.3);
+              }
+            }
           // Low side maintenance walk leaves the tram envelope clear.
           localBox(6, mid, C - 3.15, 0.18, 0.55, 0.36, len);
           if (wallHeight > 2.4) {
@@ -339,6 +368,37 @@ function nameTexture(line: RailLine, stop: RailStop) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+let tramPaint: THREE.CanvasTexture | null = null;
+/** Red transit-lane paint with TRAM ONLY lettering, shared by every street stop. */
+function tramLaneTexture() {
+  if (tramPaint) return tramPaint;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 1024;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#9c2f27";
+    ctx.fillRect(0, 0, 128, 1024);
+    for (let i = 0; i < 260; i++) {
+      ctx.fillStyle = i % 2 ? "rgba(60,20,18,0.16)" : "rgba(190,90,80,0.12)";
+      ctx.fillRect((i * 53) % 128, (i * 197) % 1024, 6 + (i % 5) * 4, 3 + (i % 7) * 5);
+    }
+    ctx.fillStyle = "#ece7dc";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.translate(64, 512);
+    ctx.scale(1, 3.2);
+    ctx.font = 'bold 40px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    ctx.fillText("TRAM", 0, 26);
+    ctx.fillText("ONLY", 0, -26);
+  }
+  tramPaint = new THREE.CanvasTexture(c);
+  tramPaint.colorSpace = THREE.SRGBColorSpace;
+  tramPaint.wrapT = THREE.RepeatWrapping;
+  tramPaint.repeat.set(1, 2);
+  tramPaint.anisotropy = 8;
+  return tramPaint;
+}
 const HALL_COLORS = ["#ffffff", "#c9c6bc", "#4c5559", "#f2c230", "#fff6e0", "", "#2fa866"];
 function Station({ line, stop }: { line: RailLine; stop: RailStop }) {
   const p = railPoint(line, stop.s);
@@ -388,6 +448,30 @@ function Station({ line, stop }: { line: RailLine; stop: RailStop }) {
         </group>
       ) : (
         <group name="Protected right-side boarding platform">
+          <mesh
+            name="Transit-only tram lane"
+            position={[
+              -(RAIL_TRANSIT_LANE_SIDES[0] - RAIL_PLATFORM_EDGE) / 2 - RAIL_PLATFORM_EDGE,
+              0.02 - RAIL_SURFACE,
+              0,
+            ]}
+            rotation-x={-Math.PI / 2}
+            rotation-z={Math.PI}
+          >
+            <planeGeometry
+              args={[
+                RAIL_PLATFORM_EDGE - RAIL_TRANSIT_LANE_SIDES[0],
+                RAIL_STREET_PLATFORM + 2 * RAIL_TRANSIT_LANE_RUN,
+              ]}
+            />
+            <meshStandardMaterial
+              map={tramLaneTexture()}
+              roughness={0.92}
+              polygonOffset
+              polygonOffsetFactor={-2}
+              polygonOffsetUnits={-2}
+            />
+          </mesh>
           <mesh position={[edge - 0.4, RAIL_BOARDING_HEIGHT / 2, 0]}>
             <boxGeometry args={[0.8, RAIL_BOARDING_HEIGHT, RAIL_STREET_PLATFORM]} />
             <meshStandardMaterial color="#a6a49b" />

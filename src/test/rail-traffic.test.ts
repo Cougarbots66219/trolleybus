@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createGame, stepGame } from "@/game/sim/game";
-import { driveTrain, railHeight, railPoint, railTrenches } from "@/game/sim/rail";
+import { driveTrain, railHeight, railPoint, railTransitLanes, railTrenches } from "@/game/sim/rail";
 import { keepOutShift, trafficPosition } from "@/game/sim/traffic";
 
 const idle = { throttle: 0, brake: 1, steer: 0, handbrake: true };
@@ -63,4 +63,49 @@ describe("road traffic and the open tram ramps", () => {
     },
     120000,
   );
+  it("reserves the lane at every street tram stop for trams: cars keep right of it and stay on the road", () => {
+    const g = createGame(0);
+    const lanes = railTransitLanes(g.rail.lines);
+    const stops = g.rail.lines.flatMap((l) => l.stations.filter((s) => !s.underground));
+    expect(lanes).toHaveLength(stops.length);
+    expect(stops.length).toBeGreaterThan(6);
+    let passing = 0;
+    for (const e of g.traffic.net.edges) {
+      const a = e.pts[0]!,
+        z = e.pts[e.pts.length - 1]!;
+      const near = lanes.some(
+        (b) =>
+          Math.max(a.x, z.x) > b.minX - 12 &&
+          Math.min(a.x, z.x) < b.maxX + 12 &&
+          Math.max(a.z, z.z) > b.minZ - 12 &&
+          Math.min(a.z, z.z) < b.maxZ + 12,
+      );
+      if (e.kind !== "lane" || !near) continue;
+      for (let s = 0; s <= e.len; s += 2) {
+        const shift = keepOutShift(e, s);
+        const p = trafficPosition(g.traffic, {
+          ...g.traffic.cars.find((c) => c.kind === "car")!,
+          edge: e.id,
+          s,
+          lat: shift,
+        });
+        for (const b of lanes) {
+          // The car's body (half width 1) stays outside the reserved lane.
+          const hit = p.x > b.minX - 1 && p.x < b.maxX + 1 && p.z > b.minZ - 1 && p.z < b.maxZ + 1;
+          expect(hit).toBe(false);
+        }
+        if (
+          shift > 0.5 &&
+          !railTrenches().some(
+            (b) => p.x > b.minX - 40 && p.x < b.maxX + 40 && p.z > b.minZ - 40 && p.z < b.maxZ + 40,
+          )
+        ) {
+          passing++;
+          // Steering round the stop must not push the car past its own kerb.
+          expect(shift + 1).toBeLessThan(e.curb);
+        }
+      }
+    }
+    expect(passing).toBeGreaterThan(20);
+  }, 60000);
 });

@@ -11,7 +11,7 @@ import {
 } from "./bus";
 import { BUS_LANE_HALF_WIDTH, isBusLane } from "./buslanes";
 import { type Network, type Sample, buildNetwork, pointAt } from "./network";
-import { railTrenches } from "./rail";
+import { railKeepOut } from "./rail";
 import { GRID_AVENUES, GRID_STREETS } from "./routes";
 import { BIKE_KERB_GAP, BIKE_LANE_HALF_WIDTH, bikeLaneOffset } from "./bikelanes";
 import {
@@ -159,14 +159,15 @@ export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHa
 /** Half a car plus room to spare beside the ramp wall. */
 const CAR_HALF_WIDTH = 1.45;
 /**
- * How far right of its lane a vehicle must keep to pass an open tram ramp in the middle of the road.
+ * How far right of its lane a vehicle must keep to pass an open tram ramp or a transit-only
+ * tram stop lane in the middle of the road.
  * Looks a little behind and well ahead so the whole body is clear before it arrives.
  */
 export function keepOutShift(e: Network["edges"][number], s: number): number {
   let need = 0;
   for (const ahead of [-10, 0, 15, 30]) {
     const p = pointAt(e, Math.max(0, Math.min(e.len, s + ahead)), { x: 0, z: 0, tx: 0, tz: 1 });
-    for (const b of railTrenches()) {
+    for (const b of railKeepOut()) {
       const alongX = b.maxX - b.minX > b.maxZ - b.minZ;
       const along = alongX ? p.x : p.z,
         across = alongX ? p.z : p.x;

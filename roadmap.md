@@ -107,3 +107,5 @@
 - [x] Prevent towing into another vehicle and verify occupied landing spots
 - [x] Cars steer round the open tram ramps and the trolleybus cannot drive into them — tested; bus checked in the running game
 - [x] Tunnel shell meets underground station end walls with no gap — checked in the running game on J and K
+- [x] Make the lane with a tram station a transit-only lane — tested; seen in the running game on J and K
+- [x] Tunnel mouths on the ramps have a headwall and the roof starts exactly at the street opening — seen in the running game
