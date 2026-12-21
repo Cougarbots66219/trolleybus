@@ -11,6 +11,7 @@ import {
 } from "./bus";
 import { BUS_LANE_HALF_WIDTH, isBusLane } from "./buslanes";
 import { type Network, type Sample, buildNetwork, pointAt } from "./network";
+import { railTrenches } from "./rail";
 import { GRID_AVENUES, GRID_STREETS } from "./routes";
 import { BIKE_KERB_GAP, BIKE_LANE_HALF_WIDTH, bikeLaneOffset } from "./bikelanes";
 import {
@@ -155,6 +156,29 @@ export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHa
   return Infinity;
 }
 
+/** Half a car plus room to spare beside the ramp wall. */
+const CAR_HALF_WIDTH = 1.45;
+/**
+ * How far right of its lane a vehicle must keep to pass an open tram ramp in the middle of the road.
+ * Looks a little behind and well ahead so the whole body is clear before it arrives.
+ */
+export function keepOutShift(e: Network["edges"][number], s: number): number {
+  let need = 0;
+  for (const ahead of [-10, 0, 15, 30]) {
+    const p = pointAt(e, Math.max(0, Math.min(e.len, s + ahead)), { x: 0, z: 0, tx: 0, tz: 1 });
+    for (const b of railTrenches()) {
+      const alongX = b.maxX - b.minX > b.maxZ - b.minZ;
+      const along = alongX ? p.x : p.z,
+        across = alongX ? p.z : p.x;
+      if (along < (alongX ? b.minX : b.minZ) - 2 || along > (alongX ? b.maxX : b.maxZ) + 2)
+        continue;
+      const centre = alongX ? (b.minZ + b.maxZ) / 2 : (b.minX + b.maxX) / 2,
+        half = alongX ? (b.maxZ - b.minZ) / 2 : (b.maxX - b.minX) / 2;
+      need = Math.max(need, half + CAR_HALF_WIDTH - Math.abs(across - centre));
+    }
+  }
+  return need;
+}
 /** Turn between the chosen approach and departure lanes, not a shifting offset around a tight arc. */
 export function trafficPosition(t: Traffic, c: Car): Sample {
   const e = t.net.edges[c.edge];
@@ -392,7 +416,7 @@ function keepFleetOnAllowedTrip(t: Traffic, c: Car) {
   c.s = 1;
   c.next = -1;
   c.v = 0;
-  c.lat = 0;
+  c.lat = keepOutShift(edge, c.s);
   c.signal = 0;
   c.waited = false;
   pointAt(edge, c.s, tmp);
@@ -446,7 +470,7 @@ export function recycleTraffic(t: Traffic, bx: number, bz: number) {
     c.next = -1;
     c.waited = false;
     c.signal = 0;
-    c.lat = 0;
+    c.lat = keepOutShift(e, s);
     delete c.turnStartLat;
     delete c.turnEndLat;
     c.x = tmp.x;
@@ -688,7 +712,11 @@ export function stepTraffic(
         if (c.kind === "car" && e.kind === "lane") {
           c.turnStartLat = c.lat;
           const exit = net.edges[net.nodes[nextEdge.to]?.out[0] ?? -1];
-          c.turnEndLat = nextEdge.kind === "right" && exit ? (t.rightClearance[exit.id] ?? 0) : 0;
+          // Leave the crossing already clear of a tram ramp that opens just beyond it.
+          c.turnEndLat = Math.max(
+            exit ? keepOutShift(exit, 0) : 0,
+            nextEdge.kind === "right" && exit ? (t.rightClearance[exit.id] ?? 0) : 0,
+          );
         }
         if (c.routePath.length) c.routeIndex = (c.routeIndex + 1) % c.routePath.length;
         c.next = -1;
@@ -712,15 +740,20 @@ export function stepTraffic(
       const drift = 0.25 * c.v * dt;
       const clearance =
         c.kind === "bus" ? RIGHT_LANE_SHIFT : (t.rightClearance[cur.id] ?? RIGHT_LANE_SHIFT);
+      // An open tram ramp in the middle of the road outranks lane discipline.
+      const around = cur.kind === "lane" ? keepOutShift(cur, c.s) : 0;
       if (cur.kind === "lane") {
-        const target = kerbLane ? clearance : cur.len - c.s < SIGNAL_AHEAD ? 0 : c.lat;
+        const target = Math.max(
+          around,
+          kerbLane ? clearance : cur.len - c.s < SIGNAL_AHEAD ? 0 : c.lat,
+        );
         c.lat += Math.max(-drift, Math.min(drift, target - c.lat));
       } else if (c.kind === "car") {
         const u = Math.max(0, Math.min(1, c.s / cur.len));
         c.lat = (c.turnStartLat ?? 0) * (1 - u) + (c.turnEndLat ?? 0) * u;
       } else c.lat = 0;
       // Clamp on entering a painted road too: a turn may finish with a larger lateral offset.
-      if (cur.kind === "lane") c.lat = Math.min(c.lat, clearance);
+      if (cur.kind === "lane") c.lat = Math.min(c.lat, Math.max(clearance, around));
       pointAt(cur, c.s, tmp);
       // the driver's right is (-tz, tx)
       const position = trafficPosition(t, c);

@@ -818,12 +818,11 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
     if (!l) continue;
     const p = railPoint(l, t.s);
     if (p.y < -0.2) continue;
-    for (let o = -TRAIN_LENGTH / 2; o <= TRAIN_LENGTH / 2; o += 3)
-      trafficHazards.push({
-        x: p.x + Math.sin(p.heading) * o,
-        z: p.z + Math.cos(p.heading) * o,
-        r: 1.4,
-      });
+    // Along the track itself: a tram in a curve is not a straight line.
+    for (let o = -TRAIN_LENGTH / 2; o <= TRAIN_LENGTH / 2; o += 3) {
+      const body = railPoint(l, t.s + o);
+      trafficHazards.push({ x: body.x, z: body.z, r: 1.4 });
+    }
   }
   stepTraffic(g.traffic, dt, trafficHazards, g.clock, g.priority);
   carCircles.length = 0;

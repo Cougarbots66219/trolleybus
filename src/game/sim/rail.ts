@@ -498,6 +498,11 @@ export function railTunnelBoxes(lines: RailLine[]): Box[] {
       : { minX: t.c - w, maxX: t.c + w, minZ: t.a, maxZ: t.b };
   });
 }
+let trenches: Box[] | null = null;
+/** The open ramps as holes in the street: road vehicles steer round them and cannot enter. */
+export function railTrenches(): Box[] {
+  return (trenches ??= railPortals(createRail().lines));
+}
 const reversing = (t: Train, player: boolean) =>
   player && (t.v < -0.05 || (Math.abs(t.v) <= 0.05 && t.gear === -1));
 /** Surface trams share bus priority; underground trains never request street greens. */

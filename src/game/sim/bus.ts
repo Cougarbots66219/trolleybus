@@ -2,6 +2,11 @@
 // Pure TypeScript: no React, no three.js. Units: metres, seconds, radians.
 import { type Network, type Sample, pointAt } from "./network";
 import { BOUNDS, OBSTACLES, type Box } from "./world";
+import { railTrenches } from "./rail";
+
+let solidBoxes: Box[] | null = null;
+/** Buildings, hall walls and the open tram ramps: nothing a bus may drive into. */
+const solid = () => (solidBoxes ??= [...(OBSTACLES as Box[]), ...railTrenches()]);
 
 // ---- vehicle -------------------------------------------------------------
 export const WHEELBASE = 7.24;
@@ -224,7 +229,14 @@ function trackWire(b: Bus, net: Network): boolean {
 }
 
 /** Sets yaw and pitch of both poles so that each shoe sits on its own wire. */
-function poseOnWire(b: Bus, net: Network, edge: number, s: number, yaw: [number, number], pitch: [number, number]) {
+function poseOnWire(
+  b: Bus,
+  net: Network,
+  edge: number,
+  s: number,
+  yaw: [number, number],
+  pitch: [number, number],
+) {
   const e = net.edges[edge];
   if (!e) return;
   pointAt(e, s, tmp);
@@ -268,7 +280,11 @@ export function findRestringTarget(b: Bus, net: Network): { edge: number; s: num
     if (!a || !z) continue;
     // skip edges that are nowhere near
     const far = e.len + 12;
-    if (Math.hypot(a.x - base.x, a.z - base.z) > far && Math.hypot(z.x - base.x, z.z - base.z) > far) continue;
+    if (
+      Math.hypot(a.x - base.x, a.z - base.z) > far &&
+      Math.hypot(z.x - base.x, z.z - base.z) > far
+    )
+      continue;
     for (let s = 0; s <= e.len; s += 0.25) {
       pointAt(e, s, tmp);
       if (Math.abs(Math.hypot(tmp.x - base.x, tmp.z - base.z) - POLE_REACH) > 0.2) continue;
@@ -337,7 +353,8 @@ function stepPoles(b: Bus, net: Network, dt: number) {
       }
       if (!ok || !e) dewire(b, p.cause ?? "lost");
       else if (Math.abs(p.swing) > MAX_SWING) dewire(b, "swing");
-      else if ((e.kind === "left" || e.kind === "right") && Math.abs(b.v) > CURVE_DEWIRE_SPEED) dewire(b, "curve");
+      else if ((e.kind === "left" || e.kind === "right") && Math.abs(b.v) > CURVE_DEWIRE_SPEED)
+        dewire(b, "curve");
       else if (b.v < -REVERSE_DEWIRE_SPEED) dewire(b, "reverse");
       break;
     }
@@ -346,7 +363,9 @@ function stepPoles(b: Bus, net: Network, dt: number) {
       for (let i = 0; i < 2; i++) {
         const kP = 55;
         const cP = 3.2;
-        p.pitchV[i] = (p.pitchV[i] ?? 0) + (kP * (POLE_FLY_PITCH - (p.pitch[i] ?? 0)) - cP * (p.pitchV[i] ?? 0)) * dt;
+        p.pitchV[i] =
+          (p.pitchV[i] ?? 0) +
+          (kP * (POLE_FLY_PITCH - (p.pitch[i] ?? 0)) - cP * (p.pitchV[i] ?? 0)) * dt;
         p.pitch[i] = (p.pitch[i] ?? 0) + (p.pitchV[i] ?? 0) * dt;
         const kY = 9;
         const cY = 1.1;
@@ -446,8 +465,14 @@ function collide(b: Bus, extra: readonly { x: number; z: number; r: number }[]) 
     if (cx > BOUNDS.maxX - CIRCLE_R) push(BOUNDS.maxX - CIRCLE_R - cx, 0);
     if (cz < BOUNDS.minZ + CIRCLE_R) push(0, BOUNDS.minZ + CIRCLE_R - cz);
     if (cz > BOUNDS.maxZ - CIRCLE_R) push(0, BOUNDS.maxZ - CIRCLE_R - cz);
-    for (const o of OBSTACLES as Box[]) {
-      if (cx < o.minX - CIRCLE_R || cx > o.maxX + CIRCLE_R || cz < o.minZ - CIRCLE_R || cz > o.maxZ + CIRCLE_R) continue;
+    for (const o of solid()) {
+      if (
+        cx < o.minX - CIRCLE_R ||
+        cx > o.maxX + CIRCLE_R ||
+        cz < o.minZ - CIRCLE_R ||
+        cz > o.maxZ + CIRCLE_R
+      )
+        continue;
       const nx = Math.max(o.minX, Math.min(o.maxX, cx));
       const nz = Math.max(o.minZ, Math.min(o.maxZ, cz));
       let dx = cx - nx;
@@ -527,7 +552,11 @@ export function stepBus(
   if (b.power !== "none" && throttle > 0 && speed < top) {
     const a0 = onWire ? ACCEL : BATTERY_ACCEL;
     const base = onWire ? 7 : 4;
-    drive = throttle * a0 * Math.min(1, base / Math.max(speed, 0.1)) * Math.min(1, (top - speed) / 1.5 + 0.15);
+    drive =
+      throttle *
+      a0 *
+      Math.min(1, base / Math.max(speed, 0.1)) *
+      Math.min(1, (top - speed) / 1.5 + 0.15);
   }
   const braking = brake * SERVICE_BRAKE + (input.handbrake ? HAND_BRAKE : 0);
   const drag = ROLL_DRAG + AIR_DRAG * speed * speed;

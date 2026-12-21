@@ -105,3 +105,4 @@
 - [x] Fix line 1 guidance into Market Transit Center and verify both trips
 - [x] Clear the reproduced transit-center deadlock and verify it in the running game
 - [x] Prevent towing into another vehicle and verify occupied landing spots
+- [x] Cars steer round the open tram ramps and the trolleybus cannot drive into them — tested; bus checked in the running game
