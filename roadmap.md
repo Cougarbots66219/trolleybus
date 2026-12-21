@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Give traffic cars a cool sporty design and check their appearance
+- [x] Make rail tunnels look realistic and inspect both lines
+
 - [x] Add a bus depot and an end-of-route choice to continue or drive there — Chambers wired depot bay, directions and parking checked live
 - [x] Add two mixed street-running and underground rail lines — automatic service, player driving, stations and underground view checked
 

@@ -56,7 +56,37 @@ export function TrafficView() {
             const paint =
               look >= 4 &&
               (mat.name === "exterior" || mat.name.includes("paint") || mat.name.includes("body"));
-            const material = paint ? mat.clone() : mat;
+            const material = paint || look < 4 ? mat.clone() : mat;
+            if (look < 4 && material instanceof THREE.MeshStandardMaterial) {
+              const color = new THREE.Color(
+                ["#e94735", "#f5bd32", "#20bfa9", "#8874e8"][look] ?? "#e94735",
+              );
+              material.metalness = 0.42;
+              material.roughness = 0.27;
+              material.onBeforeCompile = (shader) => {
+                shader.uniforms["trafficPaint"] = { value: color };
+                shader.vertexShader = "varying vec3 vCarBody;\n" + shader.vertexShader;
+                shader.vertexShader = shader.vertexShader.replace(
+                  "#include <begin_vertex>",
+                  "#include <begin_vertex>\nvCarBody=position;",
+                );
+                shader.fragmentShader =
+                  "uniform vec3 trafficPaint; varying vec3 vCarBody;\n" + shader.fragmentShader;
+                shader.fragmentShader = shader.fragmentShader.replace(
+                  "#include <color_fragment>",
+                  `#include <color_fragment>
+                   float hi=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
+                   float lo=min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b));
+                   if(hi-lo>0.12 && vCarBody.y>0.36) {
+                     diffuseColor.rgb=trafficPaint;
+                     float stripe=step(0.075,abs(vCarBody.x))*step(abs(vCarBody.x),0.18);
+                     if(vCarBody.y>0.76) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.028,0.036,0.045),stripe);
+                     if(vCarBody.y<0.52) diffuseColor.rgb*=0.24;
+                   }`,
+                );
+              };
+              material.customProgramCacheKey = () => "traffic-sport-v1";
+            }
             if (paint && material instanceof THREE.MeshStandardMaterial) {
               material.color.set(
                 ["#128b98", "#bc3930", "#674ba5", "#267c4c"][look - 4] ?? "#128b98",
@@ -79,6 +109,53 @@ export function TrafficView() {
             mesh.castShadow = true;
             mesh.frustumCulled = false;
             meshes.push(mesh);
+          }
+          if (look < 4) {
+            const details: THREE.BufferGeometry[] = [];
+            const add = (x: number, y: number, z: number, w: number, h: number, d: number) => {
+              const geo = new THREE.BoxGeometry(w, h, d);
+              geo.translate(x, y, z);
+              details.push(geo);
+            };
+            // A small rear wing and splitter stay inside the existing vehicle footprint.
+            add(0, 0.78, -1.18, 1.25, 0.055, 0.23);
+            for (const side of [-0.43, 0.43]) add(side, 0.69, -1.18, 0.045, 0.18, 0.06);
+            add(0, 0.36, 1.32, 1.36, 0.055, 0.13);
+            for (const side of [-0.73, 0.73]) add(side, 0.38, 0, 0.045, 0.065, 1.8);
+            const geometry = mergeGeometries(details);
+            details.forEach((g) => g.dispose());
+            if (geometry) {
+              const material = new THREE.MeshStandardMaterial({
+                color: "#17212a",
+                metalness: 0.65,
+                roughness: 0.28,
+              });
+              material.customProgramCacheKey = () => "traffic-sport-v1";
+              const mesh = new THREE.InstancedMesh(geometry, material, cars.length);
+              mesh.frustumCulled = false;
+              mesh.castShadow = true;
+              meshes.push(mesh);
+            }
+            for (const [z, color] of [
+              [1.405, "#e5f6ff"],
+              [-1.405, "#ee263f"],
+            ] as const) {
+              const parts: THREE.BufferGeometry[] = [];
+              for (const x of [-0.48, 0.48]) {
+                const g = new THREE.BoxGeometry(0.36, 0.065, 0.025);
+                g.translate(x, 0.63, z);
+                parts.push(g);
+              }
+              const g = mergeGeometries(parts);
+              parts.forEach((p) => p.dispose());
+              if (g) {
+                const mat = new THREE.MeshBasicMaterial({ color, toneMapped: false });
+                mat.customProgramCacheKey = () => "traffic-sport-v1";
+                const mesh = new THREE.InstancedMesh(g, mat, cars.length);
+                mesh.frustumCulled = false;
+                meshes.push(mesh);
+              }
+            }
           }
           if (look >= 4) {
             const cv = document.createElement("canvas");
@@ -169,6 +246,7 @@ export function TrafficView() {
           const mat = mesh.material as THREE.MeshStandardMaterial;
           if (
             mat.customProgramCacheKey() === "fleet-stripe-v1" ||
+            mat.customProgramCacheKey() === "traffic-sport-v1" ||
             mat.map instanceof THREE.CanvasTexture
           )
             owned.add(mat);
