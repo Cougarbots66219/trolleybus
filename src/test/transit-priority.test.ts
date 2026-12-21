@@ -19,13 +19,17 @@ import {
   movementState,
   pedestrianState,
   lightAhead,
+  protectedAt,
 } from "@/game/sim/signals";
 import { GRID_AVENUES, GRID_STREETS } from "@/game/sim/routes";
 import { createRail, requestRailPriority, railPoint } from "@/game/sim/rail";
 import { AVENUES, STREETS } from "@/game/sim/world";
 
-const x = GRID_AVENUES.find((a) => a.w >= 24)!.c;
-const z = GRID_STREETS.find((s) => s.w >= 24)!.c;
+const [testAv, testSt] = GRID_AVENUES.flatMap((a) => GRID_STREETS.map((s) => [a, s] as const)).find(
+  ([a, s]) => protectedAt(a.c, s.c),
+)!;
+const x = testAv.c;
+const z = testSt.c;
 const base = signalOffset(x, z);
 describe("transit signal priority", () => {
   it("requests safe priority for player and automatic surface trams on both axes", () => {
@@ -36,7 +40,7 @@ describe("transit signal priority", () => {
         // Both directions and, on line K, both roads: try every surface stop's approach.
         let checked = 0;
         for (const stop of l.stations) {
-          if (stop.underground) continue;
+          if (stop.underground || railPoint(l, stop.s).y > 0.42) continue;
           const t = r.trains.find((train) => train.line === line)!;
           t.s = stop.s;
           t.doors = false;

@@ -104,6 +104,19 @@ export function Minimap({ tram = false }: { tram?: boolean }) {
           }
           ctx.stroke();
           ctx.setLineDash([]);
+          ctx.strokeStyle = col("--success");
+          ctx.lineWidth = selected ? 4 : 2;
+          ctx.beginPath();
+          let above = false;
+          for (let s = 0; s <= l.length; s += 10) {
+            const p = railPoint(l, s);
+            if (p.y > 0.42) {
+              if (above) ctx.lineTo(X(p.x), Z(p.z));
+              else ctx.moveTo(X(p.x), Z(p.z));
+            }
+            above = p.y > 0.42;
+          }
+          ctx.stroke();
           for (let k = 0; k < l.stations.length; k++) {
             const station = l.stations[k];
             if (!station) continue;
@@ -113,6 +126,10 @@ export function Minimap({ tram = false }: { tram?: boolean }) {
             ctx.beginPath();
             ctx.arc(X(p.x), Z(p.z), active ? 4 : 2, 0, Math.PI * 2);
             ctx.fill();
+            if (station.name === "Grand Central") {
+              ctx.font = "bold 9px sans-serif";
+              ctx.fillText("GC", X(p.x) + 4, Z(p.z) - 4);
+            }
           }
         }
       }

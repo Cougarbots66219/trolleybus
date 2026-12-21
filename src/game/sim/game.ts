@@ -821,7 +821,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
     const l = g.rail.lines[t.line];
     if (!l) continue;
     const p = railPoint(l, t.s);
-    if (p.y < -0.2) continue;
+    if (p.y < -0.2 || p.y > 0.42) continue;
     // Along the track itself: a tram in a curve is not a straight line.
     for (let o = -TRAIN_LENGTH / 2; o <= TRAIN_LENGTH / 2; o += 3) {
       const body = railPoint(l, t.s + o);
@@ -1052,7 +1052,7 @@ export function actionTow(g: Game) {
               const l = g.rail.lines[t.line];
               if (!l) return false;
               const p = railPoint(l, t.s);
-              if (p.y < -0.2) return false;
+              if (p.y < -0.2 || p.y > 0.42) return false;
               const dx = x - p.x,
                 dz = z - p.z,
                 tx = Math.sin(p.heading),

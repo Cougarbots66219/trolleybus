@@ -22,12 +22,14 @@ import {
   signalState,
   movementState,
   pedestrianState,
+  protectedAt,
 } from "@/game/sim/signals";
 
 describe("overhead signal fixtures", () => {
   it("holds all vehicle lights red for 15 seconds before each scheduled green", () => {
-    const a = NAMED_AVENUES.find((r) => r.w >= 24)!;
-    const st = NAMED_STREETS.find((r) => r.w >= 24)!;
+    const [a, st] = NAMED_AVENUES.flatMap((a) => NAMED_STREETS.map((st) => [a, st] as const)).find(
+      ([a, st]) => protectedAt(a.c, st.c),
+    )!;
     const offset = signalOffset(a.c, st.c);
     for (const axis of [true, false])
       for (const left of [true, false]) {
@@ -72,8 +74,9 @@ describe("overhead signal fixtures", () => {
   });
 
   it("uses the lamp windows at every phase boundary, including after priority shifts and a new trip", () => {
-    const a = NAMED_AVENUES.find((r) => r.w >= 24)!;
-    const st = NAMED_STREETS.find((r) => r.w >= 24)!;
+    const [a, st] = NAMED_AVENUES.flatMap((a) => NAMED_STREETS.map((st) => [a, st] as const)).find(
+      ([a, st]) => protectedAt(a.c, st.c),
+    )!;
     const priority = createTransitPriority();
     const clock = SIGNAL_CYCLE - signalOffset(a.c, st.c) + 10;
     requestTransitPriority(priority, clock, a.c, st.c, false);

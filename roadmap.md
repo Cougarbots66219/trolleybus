@@ -1,5 +1,10 @@
 # Roadmap
 
+- [x] Extend K northwest and J southwest/northeast, preserving continuous circuits and transit-center calls — route reach, circuit continuity and terminal calls tested
+- [x] Add a supported elevated section on southwest J — viaduct, grades, overhead wires, level boarding and traffic clearance tested
+- [x] Add shared underground Grand Central for J and K in the city center — two separated track levels, four right-side platforms, J/K signs and shared underground concourse; station rules tested
+- [x] Verify extensions, elevated clearance, interchange platforms and live views — Grand Central on J/K and southwest J station checked in low-detail live game; all 176 tests pass; audit remains within geometry/draw budgets, with existing city overlap and first-load warnings
+
 - [x] Make tram K connect Market and Chambers Transit Centers — named stops in both directions, terminal-to-terminal trips, platforms clear of bus driveways; checked live and tested
 - [x] Do not make trams stop on yellow — yellow proceeds exactly like green; red still stops the tram; tested
 - [x] Make K's Chambers Transit Center stop underground — facing platforms in both directions, Market stays on the surface; station and tunnel mouth checked live

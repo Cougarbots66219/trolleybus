@@ -7,18 +7,18 @@ import { NAMED_AVENUES, NAMED_STREETS } from "./streets";
  */
 export const RAIL_ROUTES: Record<"J" | "K", [string, string][]> = {
   J: [
+    ["Lexington Av", "Bleecker St"],
     ["Lexington Av", "Union St"],
     ["Mercer Av", "Union St"],
-    ["Mercer Av", "Grand St"],
-    ["Hudson Av", "Grand St"],
+    ["Mercer Av", "Canal St"],
+    ["Hudson Av", "Canal St"],
     ["Hudson Av", "Union St"],
     ["Broadway", "Union St"],
-    ["Broadway", "Liberty St"],
-    ["Lexington Av", "Liberty St"],
+    ["Broadway", "Bleecker St"],
   ],
   K: [
-    // Market TC, round the home block, then south through the Columbus Av tunnel.
-    ["Park Av", "Market St"],
+    // Market and Chambers calls stay on the main corridor; the west end reaches northwest.
+    ["Broadway", "Market St"],
     ["Columbus Av", "Market St"],
     ["Columbus Av", "Chambers St"],
     ["Lenox Av", "Chambers St"],
@@ -31,9 +31,9 @@ export const RAIL_ROUTES: Record<"J" | "K", [string, string][]> = {
     ["Lenox Av", "Chambers St"],
     ["Columbus Av", "Chambers St"],
     ["Columbus Av", "Market St"],
-    ["Madison Av", "Market St"],
-    ["Madison Av", "Grand St"],
-    ["Park Av", "Grand St"],
+    ["Lexington Av", "Market St"],
+    ["Lexington Av", "Canal St"],
+    ["Broadway", "Canal St"],
   ],
 };
 export function railRoad(avenue: boolean, name: string) {

@@ -67,6 +67,7 @@ export function RailHud() {
   const distance = Math.abs((st?.s ?? t.s) - t.s);
   const atStation = distance <= 6;
   const underground = railHeight(l, t.s) < -0.2;
+  const elevated = railHeight(l, t.s) > 0.42;
   const destination = railDestination(l, t);
   return (
     <div className="pointer-events-none absolute inset-0 font-sans">
@@ -87,7 +88,11 @@ export function RailHud() {
           <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-sm">
             <span>{distanceLabel(distance, ui.units)}</span>
             <span className="text-primary">
-              {underground ? "Underground section" : "Street light rail"}
+              {underground
+                ? "Underground section"
+                : elevated
+                  ? "Elevated section"
+                  : "Street light rail"}
             </span>
             <span className="text-muted-foreground">{st?.waiting ?? 0} waiting</span>
           </div>
@@ -96,8 +101,8 @@ export function RailHud() {
       <div className={`${panel} absolute right-3 top-3 p-1.5 sm:right-4 sm:top-4`}>
         <Minimap tram />
         <div className="flex items-center gap-2 px-1 pt-1 text-[0.65rem] text-primary">
-          <span className="w-6 border-t-2 border-dashed border-primary" /> Underground · dots:
-          stations
+          <span className="w-6 border-t-2 border-dashed border-primary" /> Underground · GC: J/K
+          <span className="w-4 border-t-2 border-double border-success" /> Elevated
         </div>
       </div>
       <div className="absolute inset-x-0 top-[15.5rem] flex flex-col items-center gap-2 px-3 lg:top-4 lg:px-80">
@@ -165,7 +170,9 @@ export function RailHud() {
             {t.passengers}/{TRAM_CAPACITY}
           </dd>
           <dt className="text-muted-foreground">Section</dt>
-          <dd className="text-right font-mono text-primary">{underground ? "TUNNEL" : "STREET"}</dd>
+          <dd className="text-right font-mono text-primary">
+            {underground ? "TUNNEL" : elevated ? "ELEVATED" : "STREET"}
+          </dd>
           <dt className="flex items-center gap-1.5 text-muted-foreground">
             <DoorOpen className="h-4 w-4" /> Doors
           </dt>
@@ -194,11 +201,15 @@ export function RailHud() {
           <span className="flex items-center gap-1.5 text-muted-foreground">
             <Users className="h-4 w-4" /> On board
           </span>
-          <span className="font-mono font-semibold">{t.passengers}/{TRAM_CAPACITY}</span>
+          <span className="font-mono font-semibold">
+            {t.passengers}/{TRAM_CAPACITY}
+          </span>
         </div>
         <div className="mt-1.5 flex items-center justify-between text-sm">
           <span className="text-muted-foreground">Stops</span>
-          <span className="font-mono font-semibold">{t.served}/{t.goal}</span>
+          <span className="font-mono font-semibold">
+            {t.served}/{t.goal}
+          </span>
         </div>
         <div className="mt-1 font-mono text-sm">{t.carried} passengers carried</div>
         <RemoveTrafficButton />

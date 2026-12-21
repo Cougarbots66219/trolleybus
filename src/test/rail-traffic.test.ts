@@ -66,7 +66,7 @@ describe("road traffic and the open tram ramps", () => {
   it("reserves the lane at every street tram stop for trams: cars keep right of it and stay on the road", () => {
     const g = createGame(0);
     const lanes = railTransitLanes(g.rail.lines);
-    const stops = g.rail.lines.flatMap((l) => l.stations.filter((s) => !s.underground));
+    const stops = g.rail.lines.flatMap((l) => l.stations.filter((s) => !s.underground && railHeight(l, s.s) <= 0.42));
     expect(lanes).toHaveLength(stops.length);
     expect(stops.length).toBeGreaterThan(6);
     let passing = 0;

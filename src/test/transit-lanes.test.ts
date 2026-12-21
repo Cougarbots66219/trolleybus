@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { BUS_LANE_HALF_WIDTH, isBusLane, TRANSIT_LANE_GAP } from "@/game/sim/buslanes";
 import { createGame } from "@/game/sim/game";
-import { railTransitLanes } from "@/game/sim/rail";
+import { railHeight, railTransitLanes } from "@/game/sim/rail";
 
 describe("transit-only lanes", () => {
   it("never puts two transit-only lanes next to each other", () => {
     const g = createGame(0);
     const tram = railTransitLanes(g.rail.lines);
-    const stops = g.rail.lines.flatMap((l) => l.stations.filter((s) => !s.underground));
+    const stops = g.rail.lines.flatMap((l) => l.stations.filter((s) => !s.underground && railHeight(l, s.s) <= 0.42));
     // Every street tram stop still has its own lane, and the red bus lanes are still there.
     expect(tram).toHaveLength(stops.length);
     const h = BUS_LANE_HALF_WIDTH;

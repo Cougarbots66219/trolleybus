@@ -17,8 +17,9 @@ import {
 import { AVENUES, STREETS } from "@/game/sim/world";
 import { roadMarkings } from "@/game/sim/roadmarkings";
 
-const av = AVENUES.find((a) => a.w >= 24)!;
-const st = STREETS.find((s) => s.w >= 24)!;
+const [av, st] = AVENUES.flatMap((a) => STREETS.map((st) => [a, st] as const)).find(([a, st]) =>
+  protectedAt(a.c, st.c),
+)!;
 describe("protected turns and citywide crossings", () => {
   it("points road arrows along traffic on the right-hand side in all four directions", () => {
     const marks = roadMarkings().filter((m) => m.arrowHeading !== undefined);

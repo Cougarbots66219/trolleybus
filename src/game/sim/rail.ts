@@ -3,13 +3,7 @@
 // back beside the outbound track and round another block at the near end.
 import type { BusInput } from "./bus";
 import { FARE } from "./fares";
-import {
-  AVENUES,
-  SECOND_TERMINAL_SITE,
-  STREETS,
-  TERMINAL_SITE,
-  type Box,
-} from "./world";
+import { AVENUES, SECOND_TERMINAL_SITE, STREETS, TERMINAL_SITE, type Box } from "./world";
 import { crossStreets } from "./streets";
 import { railCorners, railRoad } from "./rail-plan";
 import { lightAhead, RED, requestTransitPriority, type TransitPriority } from "./signals";
@@ -51,6 +45,8 @@ export interface RailLine {
   length: number;
   pieces: Piece[];
   tunnels: Tunnel[];
+  /** Raised continuous track intervals, wrapping through the circuit origin when needed. */
+  elevated: { a: number; b: number; height: number; ramp: number }[];
   stations: RailStop[];
 }
 export interface Train {
@@ -189,11 +185,21 @@ function heightAt(l: RailLine, x: number, z: number) {
 }
 export function railHeight(l: RailLine, s: number): number {
   const p = flat(l, s);
-  return heightAt(l, p.x, p.z);
+  let y = heightAt(l, p.x, p.z);
+  for (const e of l.elevated) {
+    const at = e.a + mod(s - e.a, l.length);
+    if (at < e.b)
+      y = Math.max(
+        y,
+        RAIL_SURFACE +
+          Math.min(e.height, ((at - e.a) * e.height) / e.ramp, ((e.b - at) * e.height) / e.ramp),
+      );
+  }
+  return y;
 }
 export function railPoint(l: RailLine, s: number) {
   const p = flat(l, s);
-  return { ...p, y: heightAt(l, p.x, p.z) };
+  return { ...p, y: railHeight(l, s) };
 }
 /** A point beside the track: `right` metres to the right of travel, `up` above the rail. */
 export function railOffset(l: RailLine, s: number, right: number, up = 0) {
@@ -303,23 +309,68 @@ export function createRail(): Rail {
     {
       id: "J",
       name: "Union St Rail",
+      elevated: true,
       corners: corners("J"),
       tunnels: [tunnel(true, S("Union St"), 10, "Park Av", "Bowery")],
       // Paired stops on the double track, then one on each turning loop.
       double: [{ from: [A("Lexington Av"), S("Union St")], to: [A("Hudson Av"), S("Union St")] }],
-      named: [],
+      named: [
+        {
+          x: A("Lexington Av") + o,
+          z: S("Fulton St") - 74,
+          h: Math.PI,
+          name: "Lexington Av & Fulton St",
+          terminal: false,
+        },
+        {
+          x: A("Broadway") - o,
+          z: S("Fulton St") + 74,
+          h: 0,
+          name: "Broadway & Fulton St",
+          terminal: false,
+        },
+        {
+          x: A("Mercer Av") + o,
+          z: S("Market St") - 74,
+          h: Math.PI,
+          name: "Mercer Av & Market St",
+          terminal: false,
+        },
+        {
+          x: A("Hudson Av") - o,
+          z: S("Market St") + 74,
+          h: 0,
+          name: "Hudson Av & Market St",
+          terminal: false,
+        },
+        {
+          x: A("Columbus Av"),
+          z: S("Union St") + o,
+          h: Math.PI / 2,
+          name: "Grand Central",
+          terminal: false,
+        },
+        {
+          x: A("Columbus Av"),
+          z: S("Union St") - o,
+          h: -Math.PI / 2,
+          name: "Grand Central",
+          terminal: false,
+        },
+      ],
       terminalLoops: true,
       loops: [
-        [A("Mercer Av") + o, (S("Union St") + S("Grand St")) / 2, Math.PI],
-        [A("Broadway") - o, (S("Union St") + S("Liberty St")) / 2, 0],
+        [A("Mercer Av") + o, (S("Canal St") + S("Houston St")) / 2, Math.PI],
+        [(A("Broadway") + A("Lexington Av")) / 2, S("Bleecker St") + o, Math.PI / 2],
       ],
     },
     {
       id: "K",
       name: "Market–Chambers Rail",
+      elevated: false,
       corners: corners("K"),
       tunnels: [
-        tunnel(false, A("Columbus Av"), 16, "Market St", "Harbor St"),
+        tunnel(false, A("Columbus Av"), 17, "Market St", "Harbor St"),
         tunnel(true, S("Chambers St"), 16, "Varick Av", "Lenox Av"),
       ],
       double: [
@@ -330,6 +381,14 @@ export function createRail(): Rail {
       // Market's surface platforms are staggered and its terminal stands beyond the bus driveways.
       // Chambers has facing underground platforms in both directions.
       named: [
+        {
+          x: A("Columbus Av") + o,
+          z: S("Union St"),
+          h: Math.PI,
+          name: "Grand Central",
+          terminal: false,
+        },
+        { x: A("Columbus Av") - o, z: S("Union St"), h: 0, name: "Grand Central", terminal: false },
         {
           x: (SECOND_TERMINAL_SITE.minX + SECOND_TERMINAL_SITE.maxX) / 2 + 74,
           z: S("Market St") + o,
@@ -362,7 +421,7 @@ export function createRail(): Rail {
       terminalLoops: false,
       loops: [
         [A("Delancey Av") + o, (S("Bleecker St") + S("Fulton St")) / 2, Math.PI],
-        [(A("Madison Av") + A("Park Av")) / 2, S("Grand St") + o, Math.PI / 2],
+        [(A("Broadway") + A("Lexington Av")) / 2, S("Canal St") - o, -Math.PI / 2],
       ],
     },
   ];
@@ -372,8 +431,14 @@ export function createRail(): Rail {
       name: plan.name,
       ...circuit(plan.corners),
       tunnels: plan.tunnels,
+      elevated: [],
       stations: [],
     };
+    if (plan.elevated) {
+      const a = trackS(line, A("Broadway") - o, S("Liberty St"), 0),
+        b = line.length + trackS(line, A("Lexington Av") + o, S("Liberty St"), Math.PI);
+      line.elevated.push({ a, b, height: 8.2, ramp: 180 });
+    }
     /** Street stops already placed: two transit-only stop lanes must never lie side by side. */
     const street: { x: number; z: number }[] = [];
     const besideAnother = (at: number) => {
@@ -408,6 +473,8 @@ export function createRail(): Rail {
           );
       const p = flat(line, s);
       if (!railUnderground(line, s)) street.push({ x: p.x, z: p.z });
+      if (line.stations.some((st) => Math.abs(wrap(st.s - s, line.length)) < 2 * half + 8))
+        return p;
       line.stations.push({
         s: mod(s, line.length),
         name: name ?? crossStreets(p.x, p.z, Math.abs(Math.cos(p.heading)) > 0.5),
@@ -418,6 +485,7 @@ export function createRail(): Rail {
       });
       return p;
     };
+    for (const stop of plan.named) place(stop.x, stop.z, stop.h, stop.terminal, false, stop.name);
     for (const d of plan.double) {
       const [x0 = 0, z0 = 0] = d.from,
         [x1 = 0, z1 = 0] = d.to,
@@ -443,10 +511,7 @@ export function createRail(): Rail {
         );
       }
     }
-    for (const stop of plan.named)
-      place(stop.x, stop.z, stop.h, stop.terminal, false, stop.name);
-    for (const [x = 0, z = 0, h = 0] of plan.loops)
-      place(x, z, h, plan.terminalLoops);
+    for (const [x = 0, z = 0, h = 0] of plan.loops) place(x, z, h, plan.terminalLoops);
     line.stations.sort((a, b) => a.s - b.s);
     // Platforms start with a few people; terminals are where the crowds gather.
     line.stations.forEach((st, i) => (st.waiting = (st.terminal ? 5 : 1) + ((i * 5) % 6)));
@@ -526,7 +591,7 @@ export function railCurveSuspension(l: RailLine) {
       roads.reduce((a, b) => (Math.abs(b.c - v) < Math.abs(a.c - v) ? b : a));
     const av = near(AVENUES, mid.x),
       st = near(STREETS, mid.z);
-    const top = RAIL_SURFACE + RAIL_SPAN_POLE_HEIGHT;
+    const top = railHeight(l, piece.s0 + piece.len / 2) + RAIL_SPAN_POLE_HEIGHT;
     const corners = [-1, 1].flatMap((i) =>
       [-1, 1].map((j) => ({
         x: av.c + i * (av.w / 2 + 1.6),
@@ -559,7 +624,10 @@ export function railCurveSuspension(l: RailLine) {
           bestD = d;
         }
       }
-      cables.push([{ x: p.x, y: RAIL_SURFACE + RAIL_CONTACT_HEIGHT + 0.12, z: p.z }, best]);
+      cables.push([
+        { x: p.x, y: railHeight(l, piece.s0 + piece.len * f) + RAIL_CONTACT_HEIGHT + 0.12, z: p.z },
+        best,
+      ]);
     }
   }
   return { poles, cables };
@@ -621,7 +689,7 @@ export function railTransitLanes(lines: RailLine[]): Box[] {
   const half = RAIL_STREET_PLATFORM / 2 + RAIL_TRANSIT_LANE_RUN;
   return lines.flatMap((l) =>
     l.stations
-      .filter((st) => !st.underground)
+      .filter((st) => !st.underground && railHeight(l, st.s) <= RAIL_SURFACE + 0.3)
       .map((st) => {
         const xs: number[] = [],
           zs: number[] = [];
@@ -645,12 +713,38 @@ let transitOnly: Box[] | null = null;
 export function railTransitOnly(): Box[] {
   return (transitOnly ??= railTransitLanes(createRail().lines));
 }
+let elevatedApproaches: Box[] | null = null;
+/** Low ends of the viaduct are reserved for rail; road vehicles cannot fit underneath yet. */
+export function railElevatedApproaches(): Box[] {
+  if (!elevatedApproaches) {
+    elevatedApproaches = createRail().lines.flatMap((l) =>
+      l.elevated.flatMap((e) => {
+        const run = (e.ramp * 5.2) / e.height;
+        return [
+          [e.a, e.a + run],
+          [e.b - run, e.b],
+        ].map(([a = 0, b = 0]) => {
+          const start = railPoint(l, a),
+            end = railPoint(l, b),
+            w = 3.2;
+          return {
+            minX: Math.min(start.x, end.x) - (Math.abs(Math.cos(start.heading)) > 0.5 ? w : 0),
+            maxX: Math.max(start.x, end.x) + (Math.abs(Math.cos(start.heading)) > 0.5 ? w : 0),
+            minZ: Math.min(start.z, end.z) - (Math.abs(Math.sin(start.heading)) > 0.5 ? w : 0),
+            maxZ: Math.max(start.z, end.z) + (Math.abs(Math.sin(start.heading)) > 0.5 ? w : 0),
+          };
+        });
+      }),
+    );
+  }
+  return elevatedApproaches;
+}
 let keepOut: Box[] | null = null;
 /** Everything road traffic steers round: the open ramps and the transit-only lanes at street stops. */
 export function railKeepOut(): Box[] {
   if (!keepOut) {
     const lines = createRail().lines;
-    keepOut = [...railPortals(lines), ...railTransitLanes(lines)];
+    keepOut = [...railPortals(lines), ...railTransitLanes(lines), ...railElevatedApproaches()];
   }
   return keepOut;
 }
@@ -685,7 +779,7 @@ export function requestRailPriority(r: Rail, priority: TransitPriority, clock: n
     const l = t && r.lines[t.line];
     if (!t || !l || t.complete || t.doors) continue;
     const p = railPoint(l, t.s);
-    if (p.y <= -0.2) continue;
+    if (p.y <= -0.2 || p.y > RAIL_SURFACE + 0.3) continue;
     const motion = reversing(t, true) ? -1 : 1;
     const approach = lightAhead(
       p.x,
@@ -826,7 +920,7 @@ export function stepRail(
     const p = railPoint(l, t.s),
       fx = Math.sin(p.heading) * motion,
       fz = Math.cos(p.heading) * motion;
-    if (p.y > -0.2) {
+    if (p.y > -0.2 && p.y <= RAIL_SURFACE + 0.3) {
       const light = lightAhead(p.x, p.z, fx, fz, clock, false, priority);
       // Yellow is a warning to proceed with care; only a red light brakes the tram.
       if (light && light.state === RED)

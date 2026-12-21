@@ -133,6 +133,21 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
         y = railHeight(line, mid),
         len = end - s;
       for (const side of [-0.7, 0.7]) localBox(0, mid, side, 0.06, 0.08, 0.12, len + 0.02);
+      if (y > RAIL_SURFACE + 0.02) {
+        // A real viaduct deck, outer parapets and median supports; roads remain underneath.
+        localBox(1, mid, C - 2.5, -0.42, 5, 0.55, len + 0.03);
+        for (const left of [C - 4.9, C - 0.1]) {
+          localBox(5, mid, left, 0.65, 0.12, 1.25, len + 0.03);
+          localBox(1, mid, left, 0.15, 0.28, 0.35, len + 0.03);
+        }
+        for (let sleeper = s + 0.3; sleeper < end; sleeper += 0.75)
+          localBox(3, sleeper, 0, -0.055, 2.05, 0.13, 0.22);
+        if (y > 5 && Math.ceil(s / 35) !== Math.ceil(end / 35)) {
+          const ground = RAIL_SURFACE - y;
+          localBox(1, mid, C, (ground - 0.65) / 2, 0.85, -ground - 0.65, 1.2);
+          localBox(1, mid, C - 2.5, -0.85, 5, 0.3, 1.5);
+        }
+      }
       if (y < RAIL_SURFACE - 1e-6 || railHeight(line, end) < RAIL_SURFACE - 1e-6) {
         localBox(4, mid, C - 1.75, -0.3, 3.5, 0.4, len + 0.03);
         for (let sleeper = s + 0.3; sleeper < end; sleeper += 0.75)
@@ -359,11 +374,15 @@ function nameTexture(line: RailLine, stop: RailStop) {
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 44px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(line.id, 64, 80);
+    ctx.fillText(stop.name === "Grand Central" ? "J K" : line.id, 64, 80);
     ctx.textAlign = "left";
     ctx.fillStyle = stop.underground ? "#15282c" : "#ffb020";
     ctx.font = "bold 30px sans-serif";
     ctx.fillText(stop.name, 116, 74, 384);
+    if (stop.name === "Grand Central") {
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText("TRANSFER · J / K · CONCOURSE ↑", 116, 100, 384);
+    }
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -496,10 +515,18 @@ function Station({ line, stop }: { line: RailLine; stop: RailStop }) {
       root.current.visible = Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 300;
   });
   const edge = -RAIL_PLATFORM_EDGE;
+  const grand = stop.name === "Grand Central";
   return (
     <group ref={root} position={[p.x, p.y, p.z]} rotation-y={p.heading} name="Rail station">
       {stop.underground ? (
-        <group name="Underground station hall with right-side platform">
+        <group
+          name={
+            grand
+              ? "Grand Central underground platform · J and K"
+              : "Underground station hall with right-side platform"
+          }
+        >
+          {grand && <GrandPlatformDetails />}
           {stationHall().map(
             (g, i) =>
               g && (
@@ -572,10 +599,105 @@ function Station({ line, stop }: { line: RailLine; stop: RailStop }) {
     </group>
   );
 }
+/** Marble pilasters, brass-edged coffered ceiling and a lit interchange sign. */
+function GrandPlatformDetails() {
+  const geometries = useMemo(() => {
+    const bins: THREE.BufferGeometry[][] = [[], []];
+    const box = (bin: number, x: number, y: number, z: number, w: number, h: number, d: number) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      bins[bin]?.push(g);
+    };
+    for (let z = -18; z <= 18; z += 6) {
+      box(0, -5, 2.9, z, 0.3, 5, 0.45);
+      box(1, -4.8, 0.8, z, 0.12, 0.5, 0.7);
+      box(1, -4.8, 5.15, z, 0.12, 0.4, 0.7);
+      box(1, -1.6, 5.55, z, 6.5, 0.14, 0.16);
+    }
+    for (const x of [-4.6, -2.5, 0]) box(1, x, 5.6, 0, 0.13, 0.12, 43);
+    return bins.map((parts) => {
+      const g = mergeGeometries(parts);
+      parts.forEach((p) => p.dispose());
+      return g;
+    });
+  }, []);
+  useEffect(() => () => geometries.forEach((g) => g?.dispose()), [geometries]);
+  return (
+    <group name="Grand Central marble and brass coffers">
+      {geometries.map(
+        (g, i) =>
+          g && (
+            <mesh key={i} geometry={g}>
+              <meshBasicMaterial color={i ? "#c8a765" : "#eee6d5"} />
+            </mesh>
+          ),
+      )}
+    </group>
+  );
+}
+/** Shared concourse above J's platforms and K's lower level, entirely below street level. */
+function GrandCentralConcourse() {
+  const root = useRef<THREE.Group>(null);
+  const x = getGame().rail.lines[0]?.stations.find((st) => st.name === "Grand Central");
+  const line = getGame().rail.lines[0];
+  const p = x && line ? railPoint(line, x.s) : null;
+  const geometry = useMemo(() => {
+    const parts: THREE.BufferGeometry[] = [];
+    const box = (x: number, y: number, z: number, w: number, h: number, d: number) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      parts.push(g);
+    };
+    box(0, -3.65, 0, 36, 0.3, 36);
+    box(0, -0.55, 0, 36, 0.3, 36);
+    for (const side of [-1, 1]) {
+      box(side * 18, -2.1, 0, 0.3, 3.1, 36);
+      box(0, -2.1, side * 18, 36, 3.1, 0.3);
+    }
+    for (const side of [-1, 1]) {
+      // Transfer staircases outside the track envelope, down to both platform levels.
+      for (let i = 0; i < 32; i++)
+        box(-14 + i * 0.32, -9.43 + ((i + 1) * 0.18) / 2, side * 5.7, 0.34, (i + 1) * 0.18, 1.5);
+      for (let i = 0; i < 72; i++) {
+        const flight = i < 36 ? 0 : 1;
+        const along = flight ? 71 - i : i;
+        // Folded flights remain outside J's tunnel and both trams' swept envelopes.
+        box(
+          side * (5.7 + along * 0.32),
+          -16.43 + ((i + 1) * 0.18) / 2,
+          12 + flight * 1.8,
+          0.34,
+          (i + 1) * 0.18,
+          1.5,
+        );
+      }
+    }
+    const g = mergeGeometries(parts);
+    parts.forEach((b) => b.dispose());
+    return g;
+  }, []);
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+  useFrame(({ camera }) => {
+    if (root.current && p)
+      root.current.visible = Math.hypot(camera.position.x - p.x, camera.position.z - p.z) < 300;
+  });
+  return p && geometry ? (
+    <group
+      ref={root}
+      position={[p.x, 0, p.z - RAIL_OFFSET]}
+      name="Grand Central shared underground transfer concourse"
+    >
+      <mesh geometry={geometry}>
+        <meshBasicMaterial color="#d5cbb7" side={THREE.DoubleSide} />
+      </mesh>
+    </group>
+  ) : null;
+}
 export function Railway() {
   const r = getGame().rail;
   return (
     <>
+      <GrandCentralConcourse />
       {r.lines.map((l) => (
         <group key={l.id}>
           {Array.from({ length: Math.ceil(l.length / 200) }, (_, i) => (
