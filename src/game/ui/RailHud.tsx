@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { getGame, setUi, useUi, input, nextCamera } from "../store";
-import { driveTrain, trainDoors } from "../sim/rail";
+import { Camera, DoorOpen, Zap } from "lucide-react";
+import { Hold, panel } from "./Hud";
+import { Minimap } from "./Minimap";
+import { distanceLabel, speedUnit, speedValue } from "../sim/units";
+import { driveTrain, trainDoors, railHeight } from "../sim/rail";
 import { createGame } from "../sim/game";
 export function RailHud() {
   const ui = useUi();
@@ -53,60 +57,147 @@ export function RailHud() {
         </div>
       </div>
     );
+  const distance = Math.abs((st?.s ?? t.s) - t.s);
+  const atStation = distance <= 6;
+  const underground = railHeight(l, t.s) < -0.2;
+  const destination = l.stations[t.dir === 1 ? l.stations.length - 1 : 0]?.name ?? "Terminal";
   return (
-    <div className="pointer-events-none absolute inset-0">
-      <div className="absolute left-4 top-4 max-w-md rounded-xl border border-border bg-card/95 p-5 text-primary">
-        <h2 className="text-xl font-bold">
-          {l.id} {l.name}
-        </h2>
-        <p>
-          {Math.round(t.v * 3.6)} km/h ·{" "}
-          {t.s > l.length * 0.3 && t.s < l.length * 0.7
-            ? "Underground section"
-            : "Street light rail"}
-        </p>
-        <p className="mt-3">
-          Next: {st?.name ?? "Terminal"} · {Math.round(Math.abs((st?.s ?? t.s) - t.s))} m
-        </p>
-        <p>
-          {t.doors
-            ? `Doors open · ${Math.max(0, Math.ceil(5 - t.dwell))}s service remaining`
-            : "Doors closed"}
-        </p>
-        <p className="mt-3 text-sm">
-          W: power · S: brake · F: doors at station
+    <div className="pointer-events-none absolute inset-0 font-sans">
+      <div className="absolute left-3 top-3 flex max-w-[calc(100vw-17rem)] flex-col gap-2 sm:left-4 sm:top-4">
+        <div className={`${panel} px-4 py-3`}>
+          <div className="flex items-center gap-2 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+            <span className="rounded-sm bg-line px-1.5 py-0.5 font-mono text-xs tracking-normal text-background">
+              {l.id}
+            </span>
+            <span className="truncate">to {destination}</span>
+          </div>
+          <div className="mt-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+            Next station
+          </div>
+          <div className="font-display text-2xl font-semibold uppercase leading-tight tracking-wide text-primary sm:text-3xl">
+            {st?.name ?? "Terminal"}
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-sm">
+            <span>{distanceLabel(distance, ui.units)}</span>
+            <span className="text-primary">
+              {underground ? "Underground section" : "Street light rail"}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className={`${panel} absolute right-3 top-3 p-1.5 sm:right-4 sm:top-4`}>
+        <Minimap tram />
+        <div className="flex items-center gap-2 px-1 pt-1 text-[0.65rem] text-primary">
+          <span className="w-6 border-t-2 border-dashed border-primary" /> Underground · dots:
+          stations
+        </div>
+      </div>
+      <div className="absolute inset-x-0 top-[15.5rem] flex flex-col items-center gap-2 px-3 lg:top-4 lg:px-80">
+        {atStation && (
+          <div role="status" className={`${panel} border-success px-5 py-1.5 text-center`}>
+            <div className="font-display text-2xl font-semibold uppercase text-success">
+              At the station
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {t.v < 0.15 ? st?.name : "Brake to a halt here"}
+            </div>
+          </div>
+        )}
+        {(t.doors || (atStation && t.v < 0.15)) && (
+          <div role="status" className={`${panel} px-4 py-2 text-center text-sm text-primary`}>
+            {t.doors
+              ? t.dwell < 5
+                ? `Doors open · ${Math.max(0, Math.ceil(5 - t.dwell))}s service remaining`
+                : "Press F to close the doors"
+              : "Press F to open the doors"}
+          </div>
+        )}
+      </div>
+      <div
+        className={`${panel} absolute bottom-3 left-3 w-60 p-3 sm:bottom-4 sm:left-4 sm:w-72 sm:p-4`}
+      >
+        <div className="flex items-end justify-between">
+          <div className="flex items-baseline gap-2">
+            <span className="font-mono text-5xl font-semibold tabular-nums leading-none">
+              {speedValue(t.v, ui.units)}
+            </span>
+            <span className="text-xs font-semibold tracking-widest text-muted-foreground">
+              {speedUnit(ui.units).toUpperCase()}
+            </span>
+          </div>
+          <span className="rounded-md border border-border px-3 py-1 font-mono font-semibold text-primary">
+            {t.dir === 1 ? "OUT" : "BACK"}
+          </span>
+        </div>
+        <div className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-muted">
+          <div
+            className={input.brake || input.handbrake ? "bg-success" : "bg-primary"}
+            style={{ width: `${(input.brake || input.handbrake ? 1 : input.throttle) * 100}%` }}
+          />
+        </div>
+        <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+          <dt className="flex items-center gap-1.5 text-muted-foreground">
+            <Zap className="h-4 w-4 text-line" /> Power
+          </dt>
+          <dd className="text-right font-mono font-semibold text-line">ELECTRIC</dd>
+          <dt className="text-muted-foreground">Section</dt>
+          <dd className="text-right font-mono text-primary">{underground ? "TUNNEL" : "STREET"}</dd>
+          <dt className="flex items-center gap-1.5 text-muted-foreground">
+            <DoorOpen className="h-4 w-4" /> Doors
+          </dt>
+          <dd className="text-right font-mono font-semibold text-primary">
+            {t.doors ? "OPEN" : "CLOSED"}
+          </dd>
+        </dl>
+        <button
+          type="button"
+          className="pointer-events-auto mt-3 w-full rounded-md border border-border bg-secondary px-3 py-1.5 text-sm font-semibold text-secondary-foreground"
+          onClick={() => trainDoors(g.rail)}
+        >
+          Train doors
+        </button>
+      </div>
+      <div
+        className={`${panel} absolute bottom-3 right-3 w-44 p-3 sm:bottom-4 sm:right-4 sm:w-56 sm:p-4`}
+      >
+        <div className="font-mono text-3xl font-semibold text-primary">
+          {t.served}/{l.stations.length - 1}
+        </div>
+        <div className="mt-1 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          Stations served
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">
+          W: power · S: brake
           <br />
-          Space: emergency brake · C: camera · Esc: pause
+          Space: emergency brake
+          <br />
+          F: doors · C: camera · Esc: pause
           <br />
           Automatic trains continue on both lines.
         </p>
+        <div className="pointer-events-auto mt-3 flex gap-2">
+          <button
+            aria-label="Train camera"
+            onClick={nextCamera}
+            className="rounded-md border border-border bg-card p-2"
+          >
+            <Camera className="h-5 w-5" />
+          </button>
+          <button
+            onClick={() => setUi({ paused: true })}
+            className="rounded-md border border-border bg-card px-2 text-xs text-primary"
+          >
+            Pause train
+          </button>
+        </div>
       </div>
-      <div className="pointer-events-auto absolute bottom-8 left-4 right-4 flex flex-wrap gap-2">
-        <button
-          className={button}
-          onPointerDown={() => (input.throttle = 1)}
-          onPointerUp={() => (input.throttle = 0)}
-          onPointerLeave={() => (input.throttle = 0)}
-        >
-          Train power
-        </button>
-        <button
-          className={button}
-          onPointerDown={() => (input.brake = 1)}
-          onPointerUp={() => (input.brake = 0)}
-          onPointerLeave={() => (input.brake = 0)}
-        >
-          Train brake
-        </button>
-        <button className={button} onClick={() => trainDoors(g.rail)}>
-          Train doors
-        </button>
-        <button className={button} onClick={nextCamera}>
-          Train camera
-        </button>
-        <button className={button} onClick={() => setUi({ paused: true })}>
-          Pause train
-        </button>
+      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2">
+        <Hold label="Train brake" on={(d) => (input.brake = d ? 1 : 0)}>
+          ▼
+        </Hold>
+        <Hold label="Train power" on={(d) => (input.throttle = d ? 1 : 0)}>
+          ▲
+        </Hold>
       </div>
     </div>
   );

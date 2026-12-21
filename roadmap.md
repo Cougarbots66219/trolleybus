@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Match tram HUD to bus HUD and include a tram-centered map — checked at desktop and 843 × 779
+- [x] Show underground sections on the tram map — dashed overlay and legend checked; placement remains provisional pending clarification
+- [ ] Replace and articulate the tram model — waiting for the owner’s model file or link
+
 - [x] Give traffic cars a cool sporty design and check their appearance
 - [x] Make rail tunnels look realistic and inspect both lines
 

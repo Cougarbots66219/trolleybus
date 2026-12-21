@@ -10,7 +10,7 @@ const SCALE = W / (BOUNDS.maxX - BOUNDS.minX);
 const H = Math.round((BOUNDS.maxZ - BOUNDS.minZ) * SCALE);
 
 /** North-up map of the whole city: roads, the wire network, stops, the way to the next stop and the bus. */
-export function Minimap() {
+export function Minimap({ tram = false }: { tram?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const cv = ref.current;
@@ -51,9 +51,9 @@ export function Minimap() {
         0.6,
       );
       // the line being driven stands out from the rest of the wires
-      stroke(g.lines[g.line]?.path ?? [], col("--line"), 1.6);
-      if (g.nav.path) stroke(g.nav.path.edges, col("--primary"), 2.2);
-      for (const st of g.stops) {
+      if (!tram) stroke(g.lines[g.line]?.path ?? [], col("--line"), 1.6);
+      if (!tram && g.nav.path) stroke(g.nav.path.edges, col("--primary"), 2.2);
+      for (const st of tram ? [] : g.stops) {
         const active = st.id === g.activeStop;
         ctx.fillStyle = active ? col("--primary") : col("--muted-foreground");
         ctx.beginPath();
@@ -75,8 +75,10 @@ export function Minimap() {
         ctx.fillText("TC", hx + 5, hz + 3);
       }
       for (const l of g.rail.lines) {
+        const train = g.rail.trains[g.rail.player ?? -1];
+        const selected = tram && g.rail.lines[train?.line ?? -1] === l;
         ctx.strokeStyle = l.id === "J" ? "#70adca" : "#b18dd0";
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = selected ? 3 : 1.5;
         ctx.beginPath();
         for (let s = 0; s <= l.length; s += 20) {
           const p = railPoint(l, s, 1);
@@ -84,6 +86,30 @@ export function Minimap() {
           else ctx.lineTo(X(p.x), Z(p.z));
         }
         ctx.stroke();
+        if (tram) {
+          // The dashed overlay uses the same portal limits as the tunnel scene.
+          ctx.strokeStyle = col("--primary");
+          ctx.lineWidth = selected ? 3 : 2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          for (let k = 0; k <= 80; k++) {
+            const p = railPoint(l, l.length * (0.3 + (0.4 * k) / 80), 1);
+            if (k === 0) ctx.moveTo(X(p.x), Z(p.z));
+            else ctx.lineTo(X(p.x), Z(p.z));
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+          for (let k = 0; k < l.stations.length; k++) {
+            const station = l.stations[k];
+            if (!station) continue;
+            const p = railPoint(l, station.s, train?.dir ?? 1);
+            const active = selected && k === train?.next;
+            ctx.fillStyle = active ? col("--primary") : col("--foreground");
+            ctx.beginPath();
+            ctx.arc(X(p.x), Z(p.z), active ? 4 : 2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       }
       if (g.depotStop) {
         ctx.fillStyle = col("--primary");
@@ -91,10 +117,16 @@ export function Minimap() {
         ctx.fillText("DEPOT", X(g.depotStop.x) + 4, Z(g.depotStop.z));
       }
       const b = g.bus;
-      const fx = Math.sin(b.heading);
-      const fz = Math.cos(b.heading);
+      const train = g.rail.trains[g.rail.player ?? -1];
+      const line = train && g.rail.lines[train.line];
+      const p = tram && train && line ? railPoint(line, train.s, train.dir) : b;
+      const fx = Math.sin(p.heading);
+      const fz = Math.cos(p.heading);
       ctx.save();
-      ctx.translate(X(b.x + fx * ORIGIN_AHEAD), Z(b.z + fz * ORIGIN_AHEAD));
+      ctx.translate(
+        X(p.x + fx * (tram ? 0 : ORIGIN_AHEAD)),
+        Z(p.z + fz * (tram ? 0 : ORIGIN_AHEAD)),
+      );
       ctx.rotate(Math.atan2(fz, fx) + Math.PI / 2);
       ctx.fillStyle = col("--foreground");
       ctx.beginPath();
@@ -108,13 +140,13 @@ export function Minimap() {
     draw();
     const id = window.setInterval(draw, 150);
     return () => window.clearInterval(id);
-  }, []);
+  }, [tram]);
   return (
     <canvas
       ref={ref}
       style={{ width: W, height: H }}
       className="block rounded-md"
-      aria-label="City map"
+      aria-label={tram ? "Tram city map" : "City map"}
     />
   );
 }

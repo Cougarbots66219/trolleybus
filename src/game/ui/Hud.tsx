@@ -143,9 +143,9 @@ function GearSelector({ gear }: { gear: number }) {
   );
 }
 
-const panel = "rounded-lg border border-border bg-card backdrop-blur-md shadow-lg";
+export const panel = "rounded-lg border border-border bg-card backdrop-blur-md shadow-lg";
 
-function Hold({
+export function Hold({
   label,
   on,
   className = "",
