@@ -43,7 +43,7 @@ describe("corner rail extensions and Grand Central", () => {
     expect(railPoint(l, terminal.s).x).toBeLessThan(-4400);
     expect(railPoint(l, terminal.s).z).toBeGreaterThan(1300);
     for (let d = -22; d <= 22; d++) {
-      expect(railHeight(l, terminal.s + d)).toBeCloseTo(8.32);
+      expect(railHeight(l, terminal.s + d)).toBeCloseTo(14.12);
       expect(railCurve(l, terminal.s + d)).toBe(0);
     }
     let raised = 0;

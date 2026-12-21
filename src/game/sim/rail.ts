@@ -437,7 +437,7 @@ export function createRail(): Rail {
     if (plan.elevated) {
       const a = trackS(line, A("Broadway") - o, S("Liberty St"), 0),
         b = line.length + trackS(line, A("Lexington Av") + o, S("Liberty St"), Math.PI);
-      line.elevated.push({ a, b, height: 8.2, ramp: 180 });
+      line.elevated.push({ a, b, height: 14, ramp: 320 });
     }
     /** Street stops already placed: two transit-only stop lanes must never lie side by side. */
     const street: { x: number; z: number }[] = [];
