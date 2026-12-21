@@ -69,6 +69,8 @@ export interface Train {
   earnings: number;
   fines: number;
   missed: number;
+  missedStops: { station: number; paid: number }[];
+  recovering: number | null;
   violations: string[];
   collisionActive: boolean;
   /** Still to get off, then still to get on, while the doors are open. */
@@ -570,6 +572,8 @@ function newTrain(l: RailLine, line: number, start: number, goal: number): Train
     earnings: 0,
     fines: 0,
     missed: 0,
+    missedStops: [],
+    recovering: null,
     violations: [],
     collisionActive: false,
     toAlight: 0,
@@ -883,16 +887,35 @@ export function continueTrain(r: Rail) {
   t.gear = 1;
   t.served = 0;
   t.missed = 0;
+  t.missedStops = [];
+  t.recovering = null;
   t.goal = stopsToTerminal(l, t.next);
+}
+/** In reverse, guide the player back to the nearest unresolved stop behind them. */
+export function trainStop(l: RailLine, t: Train): RailStop | undefined {
+  if (t.recovering !== null) return l.stations[t.recovering];
+  if (t.gear === -1) {
+    const behind = t.missedStops.map((m) => ({
+      station: l.stations[m.station],
+      distance: wrap(t.s - (l.stations[m.station]?.s ?? 0), l.length),
+    })).filter((m) => m.station && m.distance >= -6)
+      .sort((a, b) => a.distance - b.distance)[0];
+    if (behind) return behind.station;
+  }
+  return l.stations[t.next];
 }
 export function trainDoors(r: Rail): boolean {
   const t = r.trains[r.player ?? -1];
   const l = t && r.lines[t.line];
   if (!t || !l || Math.abs(t.v) > 0.15) return false;
-  const st = l.stations[t.next];
+  const st = trainStop(l, t);
   if (!t.doors && (!st || Math.abs(wrap(t.s - st.s, l.length)) > 6)) return false;
   if (t.doors && (t.dwell < 5 || tramBoarding(t))) return false;
-  if (!t.doors) openDoors(t, st);
+  if (!t.doors) {
+    const missed = t.missedStops.find((m) => l.stations[m.station] === st);
+    t.recovering = missed?.station ?? null;
+    openDoors(t, st);
+  }
   else {
     t.doors = false;
     advanceStation(t, l);
@@ -908,6 +931,22 @@ export function selectTrainGear(r: Rail, gear: -1 | 0 | 1): boolean {
   return true;
 }
 function advanceStation(t: Train, l: RailLine) {
+  if (t.recovering !== null) {
+    const index = t.missedStops.findIndex((m) => m.station === t.recovering);
+    const missed = t.missedStops[index];
+    if (missed) {
+      t.missedStops.splice(index, 1);
+      t.missed--;
+      t.fines = Math.round((t.fines - TRAM_FINES.missed) * 100) / 100;
+      t.earnings = Math.round((t.earnings + missed.paid) * 100) / 100;
+      t.violations.push(`Served ${l.stations[missed.station]?.name} · missed-stop fine removed`);
+    }
+    t.recovering = null;
+    t.served++;
+    t.dwell = 0;
+    if (t.served + t.missed >= t.goal) { t.complete = true; t.v = 0; }
+    return;
+  }
   t.served++;
   t.dwell = 0;
   t.next = mod(t.next + 1, l.stations.length);
@@ -955,7 +994,7 @@ export function stepRail(
     if (t.doors) {
       t.v = 0;
       t.dwell += dt;
-      const at = l.stations[t.next];
+      const at = trainStop(l, t);
       t.boardTimer += dt;
       while (t.boardTimer >= TRAM_BOARD_INTERVAL && tramBoarding(t)) {
         t.boardTimer -= TRAM_BOARD_INTERVAL;
@@ -1037,10 +1076,12 @@ export function stepRail(
       if (light?.state === RED && light.dist <= Math.abs(travel))
         tramFine(t, TRAM_FINES.red, "Red light");
       if (motion === 1 && st && gap >= -6 && gap - travel < -6) {
+        const paid = Math.min(t.earnings, TRAM_FINES.missed);
         tramFine(t, TRAM_FINES.missed, `Missed ${st.name}`);
+        t.missedStops.push({ station: t.next, paid });
         t.missed++;
         t.next = mod(t.next + 1, l.stations.length);
-        if (t.served + t.missed >= t.goal) t.complete = true;
+        // Leave the final missed stop recoverable rather than locking the player in a summary.
       }
       const collided = (p.y > -0.2 && p.y <= RAIL_SURFACE + 0.3 && hazards.some((h) => {
         const dx = h.x - p.x, dz = h.z - p.z;

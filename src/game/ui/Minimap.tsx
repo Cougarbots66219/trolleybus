@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { railPoint } from "../sim/rail";
+import { railPoint, trainStop } from "../sim/rail";
 import { ORIGIN_AHEAD } from "../sim/bus";
 import { AVENUES, BOUNDS, STREETS } from "../sim/world";
 import { getGame } from "../store";
@@ -121,7 +121,7 @@ export function Minimap({ tram = false }: { tram?: boolean }) {
             const station = l.stations[k];
             if (!station) continue;
             const p = railPoint(l, station.s);
-            const active = selected && k === train?.next;
+            const active = selected && train && station === trainStop(l, train);
             ctx.fillStyle = active ? col("--primary") : col("--foreground");
             ctx.beginPath();
             ctx.arc(X(p.x), Z(p.z), active ? 4 : 2, 0, Math.PI * 2);

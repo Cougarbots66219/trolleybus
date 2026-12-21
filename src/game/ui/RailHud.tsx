@@ -9,6 +9,7 @@ import {
   driveTrain,
   railDestination,
   trainDoors,
+  trainStop,
   railHeight,
   tramBoarding,
   TRAM_CAPACITY,
@@ -26,7 +27,7 @@ export function RailHud() {
   const t = g.rail.trains[g.rail.player ?? -1],
     l = t && g.rail.lines[t.line];
   if (!t || !l) return null;
-  const st = l.stations[t.next];
+  const st = trainStop(l, t);
   const back = () => {
     Object.assign(g, createGame(g.line));
     setUi({ paused: false });
@@ -220,7 +221,7 @@ export function RailHud() {
           <br />
           W: power · S: brake
           <br />
-          Manual braking · stop for red lights and stations
+          Manual braking · reverse to a missed stop and complete door service to remove its fine
           <br />
           Space: emergency brake
           <br />

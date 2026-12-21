@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { createRail, driveTrain, railPoint, railHeight, RAIL_SURFACE, stepRail, TRAM_FINES } from "@/game/sim/rail";
+import { createRail, driveTrain, railPoint, railHeight, RAIL_SURFACE, stepRail, TRAM_FINES, selectTrainGear, trainDoors, trainStop } from "@/game/sim/rail";
 import { lightAhead, RED, signalOffset, SIGNAL_WINDOWS, VEHICLE_HALF } from "@/game/sim/signals";
 
 const power = { throttle: 1, brake: 0, steer: 0, handbrake: false };
@@ -10,6 +10,42 @@ function player() {
   return { r, t, l };
 }
 describe("manual tram and safety fines", () => {
+  it.each([2, 20])("recovers a missed stop once after reversing and serving it, with earnings %s", (earnings) => {
+    const { r, t, l } = player();
+    const st = l.stations[t.next]!;
+    const next = (t.next + 1) % l.stations.length;
+    t.s = st.s + 5.8; t.v = 10; t.earnings = earnings;
+    stepRail(r, power, 0.1, 0);
+    t.v = 0;
+    expect(selectTrainGear(r, -1)).toBe(true);
+    expect(trainStop(l, t)).toBe(st);
+    // The tram actually travels backwards into the six-metre service window.
+    for (let i = 0; i < 15; i++) stepRail(r, power, 0.1, 0);
+    expect(t.s).toBeLessThan(st.s + 6);
+    t.v = 0; st.waiting = 0;
+    expect(trainDoors(r)).toBe(true);
+    expect(t.missed).toBe(1); // Opening alone does not refund the fine.
+    expect(trainDoors(r)).toBe(false);
+    stepRail(r, { ...power, throttle: 0 }, 5.1, 0);
+    expect(trainDoors(r)).toBe(true);
+    expect(t.missed).toBe(0); expect(t.fines).toBe(0);
+    expect(t.earnings).toBe(earnings); expect(t.served).toBe(1);
+    expect(t.next).toBe(next); expect(t.missedStops).toEqual([]);
+    expect(trainDoors(r)).toBe(false); expect(t.earnings).toBe(earnings);
+  });
+  it("keeps a missed final stop recoverable and preserves unrelated fines", () => {
+    const { r, t, l } = player();
+    t.goal = 1; t.fines = 10; t.earnings = 30;
+    const st = l.stations[t.next]!;
+    t.s = st.s + 5.8; t.v = 10;
+    stepRail(r, power, 0.1, 0);
+    expect(t.complete).toBe(false);
+    t.v = 0; selectTrainGear(r, -1); t.s = st.s; st.waiting = 0;
+    expect(trainDoors(r)).toBe(true);
+    stepRail(r, { ...power, throttle: 0 }, 5.1, 0);
+    trainDoors(r);
+    expect(t.complete).toBe(true); expect(t.fines).toBe(10); expect(t.earnings).toBe(30);
+  });
   it("charges $5 once for missing a stop, moves guidance forward and never makes earnings negative", () => {
     const { r,t,l } = player();
     const st = l.stations[t.next]!;

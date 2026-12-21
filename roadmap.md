@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Recover missed tram stops by reversing and completing door service — refunds only the money deducted, removes the missed count, preserves other fines and forward stop order; tested and checked live
+
 - [x] Remove player tram automatic braking; keep door/gear locks and automatic background trams — manual movement and locks tested; live missed-stop fine display checked
 - [x] Add more stops along K's northwest extension — Market Street platforms plus Broadway/Lexington at Houston; preserve Market departure, transit centers and Grand Central; tested and seen live
 - [x] Confirm tram fine amounts with owner — $5 red light, $5 missed stop, $10 collision; zero-floor earnings and one charge per event tested; no late or rough-driving fines
