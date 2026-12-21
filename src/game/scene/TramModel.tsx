@@ -181,8 +181,9 @@ function Section({ index, train }: { index: number; train: number }) {
     opening.current = THREE.MathUtils.damp(opening.current, t.doors ? 1 : 0, 6, Math.min(dt, 0.05));
     doors.current.forEach((d, k) => {
       if (d) {
-        d.position.z = (k % 2 === 0 ? -1 : 1) * (0.32 + opening.current * 0.58);
-        d.position.x = (k < 2 ? -1 : 1) * (1.385 + opening.current * 0.04);
+        const open = k >= 2 ? opening.current : 0;
+        d.position.z = (k % 2 === 0 ? -1 : 1) * (0.32 + open * 0.58);
+        d.position.x = (k < 2 ? -1 : 1) * (1.385 + open * 0.04);
       }
     });
   });

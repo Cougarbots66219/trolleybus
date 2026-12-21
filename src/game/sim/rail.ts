@@ -33,6 +33,11 @@ export interface Rail {
 export const TRAIN_LENGTH = 18;
 export const TRAM_SECTIONS = 5;
 export const RAIL_CONTACT_HEIGHT = 4.66;
+export const RAIL_BOARDING_HEIGHT = 0.73;
+/** Close the trench only once the full tunnel roof fits below the street. */
+export function railTunnelEnclosed(l: RailLine, s: number) {
+  return railHeight(l, s) + 5.95 < -0.05;
+}
 export const RAIL_OFFSET = 1.85;
 export const RAIL_ACCEL = 1.1;
 export const RAIL_BRAKE = 1.8;
@@ -55,7 +60,15 @@ export function createRail(): Rail {
       stations: [],
     } as RailLine;
     line.stations = Array.from({ length: n + 1 }, (_, k) => {
-      const s = 30 + (k * (length - 60)) / n;
+      let s = 30 + (k * (length - 60)) / n;
+      if (railHeight(line, s) >= -0.2) {
+        for (const crossing of avenue ? STREETS : AVENUES) {
+          const clearance = crossing.w / 2 + 16;
+          const along = start + s;
+          if (Math.abs(along - crossing.c) < clearance)
+            s = crossing.c + (along < crossing.c ? -clearance : clearance) - start;
+        }
+      }
       const p = railPoint(line, s, 1);
       return { s, name: crossStreets(p.x, p.z, avenue) };
     });

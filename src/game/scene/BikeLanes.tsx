@@ -5,6 +5,7 @@ import { BIKE_LANE_HALF_WIDTH } from "../sim/bikelanes";
 import { getGame, useUi } from "../store";
 import { TILE_W, TILE_H } from "../sim/world";
 import { viewRange } from "../view";
+import { cutRailTrenches } from "./railCutout";
 
 /** Green cycle lanes use exactly the same dedicated edges the cyclists ride. */
 export function BikeLanes() {
@@ -38,6 +39,7 @@ export function BikeLanes() {
     }
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95,
       side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2.5, polygonOffsetUnits: -2.5 });
+    material.onBeforeCompile = cutRailTrenches;
     const meshes = [...chunks.values()].map((c) => {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(c.pos, 3));

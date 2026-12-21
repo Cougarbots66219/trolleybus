@@ -6,6 +6,7 @@ import { roadMarkings } from "../sim/roadmarkings";
 import { TILE_W, TILE_H } from "../sim/world";
 import { useUi } from "../store";
 import { viewRange } from "../view";
+import { cutRailTrenches } from "./railCutout";
 
 /** Measured flat asphalt surface of the city model; depth offset keeps coplanar paint visible. */
 const MARK_Y = 0.015;
@@ -23,6 +24,7 @@ export function RoadMarkings() {
       polygonOffsetUnits: -2,
       side: THREE.DoubleSide,
     });
+    material.onBeforeCompile = cutRailTrenches;
     for (const m of roadMarkings()) {
       const x = Math.round(m.x / TILE_W) * TILE_W,
         z = Math.round(m.z / TILE_H) * TILE_H,

@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Make tunnel entrances continuous — both ramps on both lines checked live
+- [x] Add protected right-side level boarding beside existing street tracks and underground — clearance tests and both street platforms checked
+- [x] Check and improve tram overhead-wire visibility — darker thicker contact wires checked in street and ramp views
+
 - [x] Add overhead contact wires along both tram lines, including underground sections — contact height tested and street/tunnel views checked
 - [x] Separate Rail from Beginner training in the menu — dedicated Rail section checked at 843 × 779
 

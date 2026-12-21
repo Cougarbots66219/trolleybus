@@ -42,8 +42,9 @@ import { Menu } from "./ui/Menu";
 /** The one place the simulation, sound and one-shot effects advance, before anything draws. */
 function StreetScene({ children }: { children: React.ReactNode }) {
   const root = useRef<THREE.Group>(null);
-  useFrame(({ camera }) => {
-    if (root.current) root.current.visible = camera.position.y >= 0;
+  useFrame(() => {
+    // The city must remain visible through an open trench until the tunnel roof encloses it.
+    if (root.current) root.current.visible = true;
   });
   return <group ref={root}>{children}</group>;
 }

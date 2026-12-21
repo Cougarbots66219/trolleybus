@@ -7,6 +7,7 @@ import type { Network } from "../sim/network";
 import { TILE_H, TILE_W } from "../sim/world";
 import { useUi } from "../store";
 import { viewRange } from "../view";
+import { cutRailTrenches } from "./railCutout";
 
 /** Same measured asphalt surface as lane markings; depth offset, not an air gap, separates paint. */
 const PAINT_Y = 0.015;
@@ -51,6 +52,7 @@ export function BusLanes({ net }: { net: Network }) {
     const texture = makePaint();
     texture.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
     const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.92, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
+    material.onBeforeCompile = cutRailTrenches;
     const builders = new Map<string, { x: number; z: number; pos: number[]; uv: number[]; idx: number[] }>();
     for (const e of net.edges) {
       const a = e.pts[0];

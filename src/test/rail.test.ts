@@ -6,6 +6,8 @@ import {
   railPoint,
   railContactPoint,
   railStationLayout,
+  railTunnelEnclosed,
+  RAIL_BOARDING_HEIGHT,
   RAIL_CONTACT_HEIGHT,
   railBodyPose,
   TRAIN_LENGTH,
@@ -17,6 +19,38 @@ import {
 import { AVENUES, STREETS } from "@/game/sim/world";
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 describe("mixed rail service", () => {
+  it("keeps tunnel roofs below the street at both entrances", () => {
+    for (const line of createRail().lines) {
+      expect(railTunnelEnclosed(line, line.length * 0.3)).toBe(false);
+      expect(railTunnelEnclosed(line, line.length * 0.7)).toBe(false);
+      expect(railTunnelEnclosed(line, line.length * 0.5)).toBe(true);
+      for (let s = line.length * 0.3; s < line.length * 0.7; s += 5)
+        if (railTunnelEnclosed(line, s)) expect(railHeight(line, s) + 5.95).toBeLessThan(-0.05);
+    }
+  });
+  it("puts the shared platform at the right-side door threshold in both directions", () => {
+    expect(RAIL_BOARDING_HEIGHT).toBeCloseTo(0.15 + 1.74 - 2.32 / 2);
+    for (const line of createRail().lines)
+      for (const dir of [1, -1] as const) {
+        const track = railPoint(line, line.length / 2, dir);
+        const platform = railStationLayout(line, line.length / 2);
+        const right =
+          (platform.x - track.x) * Math.cos(track.heading) -
+          (platform.z - track.z) * Math.sin(track.heading);
+        expect(right).toBeGreaterThan(0);
+        expect(right - 0.4 - 1.385).toBeCloseTo(0.065);
+      }
+  });
+  it("keeps protected street platforms clear of intersecting traffic streets", () => {
+    for (const line of createRail().lines)
+      for (const station of line.stations) {
+        if (railHeight(line, station.s) < -0.2) continue;
+        for (const crossing of line.avenue ? STREETS : AVENUES)
+          expect(Math.abs(line.start + station.s - crossing.c) - 13).toBeGreaterThan(
+            crossing.w / 2,
+          );
+      }
+  });
   it("keeps street stop signs outside traffic lanes and crossing streets, without raised platforms", () => {
     for (const line of createRail().lines) {
       const road = (line.avenue ? AVENUES : STREETS).find((r) => r.c === line.c)!;

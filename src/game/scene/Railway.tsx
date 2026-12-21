@@ -4,7 +4,14 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { TramModel } from "./TramModel";
 import { RailWires } from "./RailWires";
-import { railPoint, railHeight, railStationLayout, type RailLine } from "../sim/rail";
+import {
+  railPoint,
+  railHeight,
+  railStationLayout,
+  railTunnelEnclosed,
+  RAIL_BOARDING_HEIGHT,
+  type RailLine,
+} from "../sim/rail";
 import { getGame, getUi } from "../store";
 import { viewRange } from "../view";
 function concreteFinish(shader: THREE.WebGLProgramParametersWithUniforms) {
@@ -104,10 +111,13 @@ function TrackChunk({ line, from, to }: { line: RailLine; from: number; to: numb
           line.avenue ? end - s : 0.08,
           line.avenue ? -Math.atan(slope) : Math.atan(slope),
         );
-      if (y < -0.1) {
+      if (mid >= line.length * 0.3 - 5 && mid <= line.length * 0.7 + 5) {
         localBox(4, mid, 0, -0.3, 7, 0.4, end - s);
-        for (const side of [-3.6, 3.6]) localBox(1, mid, side, 1.5, 0.25, 3.3, end - s);
-        const enclosed = s > line.length * 0.3 + 190 && s < line.length * 0.7 - 190;
+        const enclosed = railTunnelEnclosed(line, mid);
+        // Retaining walls reach the street throughout the open ramp; no exposed world underside.
+        const wallHeight = enclosed ? 3.3 : Math.max(3.3, -y + 0.5);
+        for (const side of [-3.6, 3.6])
+          localBox(1, mid, side, wallHeight / 2 - 0.15, 0.25, wallHeight, end - s + 0.03);
         if (enclosed) arch(mid, end - s, false);
         // Low side maintenance walks leave both train envelopes clear.
         for (const side of [-3.15, 3.15]) {
@@ -216,12 +226,29 @@ function Station({ line, s, name }: { line: RailLine; s: number; name: string })
       rotation-y={line.avenue ? 0 : Math.PI / 2}
       name="Rail station"
     >
-      {p.underground && (
-        <mesh position={[0, 0.16, 0]} name="Underground rail platform">
-          <boxGeometry args={[0.8, 0.3, 26]} />
-          <meshStandardMaterial color="#e0be66" />
+      <group
+        position={[
+          line.avenue ? line.c - p.x : p.z - line.c,
+          0,
+          line.start + s - (line.avenue ? p.z : p.x),
+        ]}
+        name="Protected right-side boarding platform"
+      >
+        <mesh position={[0, RAIL_BOARDING_HEIGHT / 2, 0]}>
+          <boxGeometry args={[0.8, RAIL_BOARDING_HEIGHT, 26]} />
+          <meshStandardMaterial color="#a6a49b" />
         </mesh>
-      )}
+        <mesh position={[0, RAIL_BOARDING_HEIGHT + 0.01, 0]} name="Level boarding safety strip">
+          <boxGeometry args={[0.8, 0.02, 26]} />
+          <meshStandardMaterial color="#ffc44d" />
+        </mesh>
+        {[-12, 12].map((z) => (
+          <mesh key={z} position={[0, RAIL_BOARDING_HEIGHT + 0.45, z]}>
+            <boxGeometry args={[0.12, 0.9, 1.2]} />
+            <meshStandardMaterial color="#354b51" />
+          </mesh>
+        ))}
+      </group>
       <mesh position={[0, 2.3, 0]}>
         <boxGeometry args={[0.1, 4.6, 0.1]} />
         <meshStandardMaterial color="#354b51" />

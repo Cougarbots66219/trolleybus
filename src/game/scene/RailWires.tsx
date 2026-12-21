@@ -34,11 +34,11 @@ export function RailWires({ line, from, to }: { line: RailLine; from: number; to
     for (let s = from; s < to; s += 5) {
       const end = Math.min(to, s + 5);
       for (const dir of [1, -1] as const) {
-        rod(0, point(s, dir), point(end, dir), 0.026);
+        rod(0, point(s, dir), point(end, dir), 0.045);
         // A messenger cable above the contact wire, with gentle sag between supports.
         const sag = (at: number) => 0.48 + (0.22 * (Math.cos((at * Math.PI * 2) / 25) + 1)) / 2;
-        rod(0, point(s, dir, sag(s)), point(end, dir, sag(end)), 0.019);
-        if (s % 10 === 0) rod(0, point(s, dir), point(s, dir, sag(s)), 0.014);
+        rod(0, point(s, dir, sag(s)), point(end, dir, sag(end)), 0.032);
+        if (s % 10 === 0) rod(0, point(s, dir), point(s, dir, sag(s)), 0.024);
       }
     }
     for (let s = Math.ceil(from / 25) * 25; s < to; s += 25) {
@@ -77,11 +77,11 @@ export function RailWires({ line, from, to }: { line: RailLine; from: number; to
         (g, i) =>
           g && (
             <mesh key={i} geometry={g}>
-              <meshStandardMaterial
-                color={i === 0 ? "#514337" : "#59636a"}
-                metalness={0.65}
-                roughness={0.5}
-              />
+              {i === 0 ? (
+                <meshBasicMaterial color="#33291f" />
+              ) : (
+                <meshStandardMaterial color="#59636a" metalness={0.4} roughness={0.6} />
+              )}
             </mesh>
           ),
       )}
