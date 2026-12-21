@@ -11,7 +11,7 @@ import carYellow from "@/assets/models/car-yellow.glb.asset.json";
 import busModel from "@/assets/models/trolleybus.glb.asset.json";
 
 import { poleTip } from "../sim/bus";
-import type { Stop } from "../sim/game";
+import { stopNeeded, type Stop } from "../sim/game";
 import { fleetPoleContacts } from "../sim/traffic";
 import { frameFx, getGame, getUi } from "../store";
 
@@ -356,6 +356,10 @@ export function StopsLayer() {
     if (pin.current) {
       pin.current.position.set(-(st.curb + 1.6), 6.2 + Math.sin(t * 2.4) * 0.35, -2);
       pin.current.rotation.y = t * 1.5;
+      const mat = pin.current.material as THREE.MeshStandardMaterial;
+      const needed = stopNeeded(g);
+      mat.color.set(needed ? "#ffb020" : "#ef3333");
+      mat.emissive.set(needed ? "#ff9500" : "#ef3333");
     }
     if (zone.current) {
       zone.current.position.set(-(st.curb - 1.5), 0.06, -4);

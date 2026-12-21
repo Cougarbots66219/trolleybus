@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Lower the cab camera for overhead stoplight visibility
+- [ ] Make the arrow above an optional stop red and check required stops keep their normal color
+
 - [x] Stop signs at side-street crossings (bus route goes through), stoplights only where routes meet or turn
 - [x] Sidewalk bulge-outs at stops and stop-sign corners
 - [x] Training mode that says when to signal and turn
@@ -61,7 +64,7 @@
 - [x] Give every street crossing working overhead stoplights
 - [x] Mount street-name signs on the same poles; placement and traffic tests pass
 
-- [ ] Identify the reported green-light traffic blockage — waiting for a wider screenshot showing the crossing and route; unblocked queue tests pass
+- [x] Green-light traffic investigation withdrawn by the user after identifying an old version
 
 - [x] Fix line 1 guidance into Market Transit Center and verify both trips
 - [x] Clear the reproduced transit-center deadlock and verify it in the running game
