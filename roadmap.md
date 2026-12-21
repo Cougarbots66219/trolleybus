@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Add overhead contact wires along both tram lines, including underground sections — contact height tested and street/tunnel views checked
+- [x] Separate Rail from Beginner training in the menu — dedicated Rail section checked at 843 × 779
+
 - [x] Allow player trams to reverse with a manual R / N / D selector and safe braking — tests and live controls passed
 
 - [x] Give player and automatic trams transit signal priority while preserving safe clearance — both axes/directions and 15-second clearance tested

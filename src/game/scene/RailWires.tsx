@@ -1,0 +1,90 @@
+import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { railContactPoint, railHeight, type RailLine } from "../sim/rail";
+import { getUi } from "../store";
+import { viewRange } from "../view";
+
+/** Contact and suspension geometry follows the same rail profile as each tram. */
+export function RailWires({ line, from, to }: { line: RailLine; from: number; to: number }) {
+  const root = useRef<THREE.Group>(null);
+  const meshes = useMemo(() => {
+    const bins: THREE.BufferGeometry[][] = [[], []];
+    const rod = (bin: number, a: THREE.Vector3, b: THREE.Vector3, r: number) => {
+      const delta = b.clone().sub(a),
+        g = new THREE.CylinderGeometry(r, r, delta.length(), 6);
+      g.applyQuaternion(
+        new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize()),
+      );
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      g.translate(mid.x, mid.y, mid.z);
+      bins[bin]?.push(g);
+    };
+    const point = (s: number, dir: 1 | -1, extra = 0) => {
+      const p = railContactPoint(line, s, dir);
+      return new THREE.Vector3(p.x, p.y + extra, p.z);
+    };
+    const across = (s: number, side: number, height: number) =>
+      new THREE.Vector3(
+        line.avenue ? line.c + side : line.start + s,
+        railHeight(line, s) + height,
+        line.avenue ? line.start + s : line.c + side,
+      );
+    for (let s = from; s < to; s += 5) {
+      const end = Math.min(to, s + 5);
+      for (const dir of [1, -1] as const) {
+        rod(0, point(s, dir), point(end, dir), 0.026);
+        // A messenger cable above the contact wire, with gentle sag between supports.
+        const sag = (at: number) => 0.48 + (0.22 * (Math.cos((at * Math.PI * 2) / 25) + 1)) / 2;
+        rod(0, point(s, dir, sag(s)), point(end, dir, sag(end)), 0.019);
+        if (s % 10 === 0) rod(0, point(s, dir), point(s, dir, sag(s)), 0.014);
+      }
+    }
+    for (let s = Math.ceil(from / 25) * 25; s < to; s += 25) {
+      const underground = railHeight(line, s) < -0.2;
+      if (underground) {
+        // Wall-mounted insulated hangers; no poles through the tunnel ceiling.
+        for (const dir of [1, -1] as const) {
+          const p = point(s, dir, 0.7),
+            side = line.avenue ? -dir : dir;
+          rod(1, across(s, side * 3.38, 5.35), p, 0.035);
+          rod(1, p, point(s, dir, 0.1), 0.04);
+        }
+      } else {
+        for (const side of [-15, 15]) rod(1, across(s, side, 0.1), across(s, side, 6.45), 0.095);
+        rod(1, across(s, -15, 6.35), across(s, 15, 6.35), 0.04);
+        for (const dir of [1, -1] as const) rod(1, point(s, dir, 1.69), point(s, dir, 0.1), 0.03);
+      }
+    }
+    return bins.map((parts) => {
+      const g = parts.length ? mergeGeometries(parts) : null;
+      parts.forEach((p) => p.dispose());
+      return g;
+    });
+  }, [line, from, to]);
+  useEffect(() => () => meshes.forEach((g) => g?.dispose()), [meshes]);
+  useFrame(({ camera }) => {
+    const p = railContactPoint(line, (from + to) / 2, 1);
+    if (root.current)
+      root.current.visible =
+        Math.hypot(camera.position.x - p.x, camera.position.z - p.z) <
+        viewRange(getUi().weather, getUi().quality) + 120;
+  });
+  return (
+    <group ref={root} name="Tram overhead contact wires">
+      {meshes.map(
+        (g, i) =>
+          g && (
+            <mesh key={i} geometry={g}>
+              <meshStandardMaterial
+                color={i === 0 ? "#514337" : "#59636a"}
+                metalness={0.65}
+                roughness={0.5}
+              />
+            </mesh>
+          ),
+      )}
+    </group>
+  );
+}

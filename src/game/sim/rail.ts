@@ -32,6 +32,7 @@ export interface Rail {
 }
 export const TRAIN_LENGTH = 18;
 export const TRAM_SECTIONS = 5;
+export const RAIL_CONTACT_HEIGHT = 4.66;
 export const RAIL_OFFSET = 1.85;
 export const RAIL_ACCEL = 1.1;
 export const RAIL_BRAKE = 1.8;
@@ -95,6 +96,10 @@ export function railPoint(l: RailLine, s: number, dir: 1 | -1) {
     y: railHeight(l, s),
     heading: l.avenue ? (dir === 1 ? 0 : Math.PI) : (dir * Math.PI) / 2,
   };
+}
+export function railContactPoint(l: RailLine, s: number, dir: 1 | -1) {
+  const p = railPoint(l, s, dir);
+  return { ...p, y: p.y + RAIL_CONTACT_HEIGHT };
 }
 /** Each articulated body follows its own track tangent, including ramp transitions. */
 export function railBodyPose(l: RailLine, s: number, dir: 1 | -1, offset: number, length: number) {

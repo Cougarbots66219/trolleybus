@@ -4,6 +4,8 @@ import {
   driveTrain,
   railHeight,
   railPoint,
+  railContactPoint,
+  RAIL_CONTACT_HEIGHT,
   railBodyPose,
   TRAIN_LENGTH,
   TRAM_SECTIONS,
@@ -13,6 +15,19 @@ import {
 } from "@/game/sim/rail";
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 describe("mixed rail service", () => {
+  it("keeps overhead contact wires over both track lanes on the street, ramps and underground", () => {
+    for (const line of createRail().lines)
+      for (const dir of [1, -1] as const)
+        for (const s of [30, line.length * 0.3 + 95, line.length * 0.5, line.length - 30]) {
+          const track = railPoint(line, s, dir),
+            wire = railContactPoint(line, s, dir);
+          expect(wire.x).toBe(track.x);
+          expect(wire.z).toBe(track.z);
+          expect(wire.y - track.y).toBeCloseTo(4.66);
+          expect(RAIL_CONTACT_HEIGHT).toBeCloseTo(0.15 + 4.48 + 0.03);
+          expect(wire.y - track.y).toBeLessThan(5.35);
+        }
+  });
   it("keeps five articulated bodies on the same track in both directions", () => {
     for (const line of createRail().lines)
       for (const dir of [1, -1] as const) {

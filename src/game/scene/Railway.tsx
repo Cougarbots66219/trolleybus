@@ -3,6 +3,7 @@ import { useMemo, useRef, useEffect } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { TramModel } from "./TramModel";
+import { RailWires } from "./RailWires";
 import { railPoint, railHeight, type RailLine } from "../sim/rail";
 import { getGame, getUi } from "../store";
 import { viewRange } from "../view";
@@ -238,6 +239,9 @@ export function Railway() {
         <group key={l.id}>
           {Array.from({ length: Math.ceil(l.length / 200) }, (_, i) => (
             <TrackChunk key={i} line={l} from={i * 200} to={Math.min(l.length, (i + 1) * 200)} />
+          ))}
+          {Array.from({ length: Math.ceil(l.length / 200) }, (_, i) => (
+            <RailWires key={i} line={l} from={i * 200} to={Math.min(l.length, (i + 1) * 200)} />
           ))}
           {l.stations.map((s, i) => (
             <Station key={i} line={l} {...s} />

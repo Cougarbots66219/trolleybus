@@ -275,66 +275,84 @@ export function Menu() {
             />
           </div>
           {ui.ready ? (
-            <div className="flex flex-wrap gap-2">
-              {ui.paused && g.practice && phase === "driving" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    Object.assign(g, createGame(g.line));
-                    setPhase("menu");
-                    setUi({ paused: false, training: false });
-                  }}
-                  className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
-                >
-                  Leave practice
-                </button>
-              )}
-              {(phase === "menu" || (phase === "summary" && g.practice)) && (
-                <button
-                  type="button"
-                  onClick={practice}
-                  className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
-                >
-                  {g.practice ? "Repeat practice lesson" : "Beginner training"}
-                </button>
-              )}
-              {phase === "summary" && !g.practice && g.depot === "none" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    driveToDepot(g);
-                    setPhase(g.phase);
-                    setUi({ paused: false });
-                  }}
-                  className="rounded-md border border-primary bg-secondary px-5 py-3 text-primary"
-                >
-                  Drive to depot
-                </button>
-              )}
-              {(phase === "menu" || phase === "summary") &&
-                g.rail.lines.map((l, i) => (
+            <div className="space-y-5">
+              <div className="flex flex-wrap gap-2">
+                {ui.paused && g.practice && phase === "driving" && (
                   <button
-                    key={l.id}
                     type="button"
-                    onClick={() => startRail(i)}
+                    onClick={() => {
+                      Object.assign(g, createGame(g.line));
+                      setPhase("menu");
+                      setUi({ paused: false, training: false });
+                    }}
+                    className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
+                  >
+                    Leave practice
+                  </button>
+                )}
+                {(phase === "menu" || (phase === "summary" && g.practice)) && (
+                  <button
+                    type="button"
+                    onClick={practice}
+                    className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
+                  >
+                    {g.practice ? "Repeat practice lesson" : "Beginner training"}
+                  </button>
+                )}
+                {phase === "summary" && !g.practice && g.depot === "none" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      driveToDepot(g);
+                      setPhase(g.phase);
+                      setUi({ paused: false });
+                    }}
                     className="rounded-md border border-primary bg-secondary px-5 py-3 text-primary"
                   >
-                    Drive rail {l.id} · {l.name}
+                    Drive to depot
                   </button>
-                ))}
-              <button
-                type="button"
-                onClick={
-                  ui.paused && phase === "driving" ? () => setUi({ paused: false }) : () => begin()
-                }
-                className="rounded-md bg-primary px-8 py-3 font-display text-2xl font-semibold uppercase tracking-wider text-primary-foreground shadow-lg transition-transform hover:scale-[1.03] active:scale-95"
-              >
-                {ui.paused && phase === "driving"
-                  ? "Resume"
-                  : phase === "summary" && !g.practice && g.depot !== "parked"
-                    ? `Drive back to ${line?.def.termini[g.trip === 0 ? 0 : 1] ?? ""}`
-                    : "Start shift"}
-              </button>
+                )}
+                <button
+                  type="button"
+                  onClick={
+                    ui.paused && phase === "driving"
+                      ? () => setUi({ paused: false })
+                      : () => begin()
+                  }
+                  className="rounded-md bg-primary px-8 py-3 font-display text-2xl font-semibold uppercase tracking-wider text-primary-foreground shadow-lg transition-transform hover:scale-[1.03] active:scale-95"
+                >
+                  {ui.paused && phase === "driving"
+                    ? "Resume"
+                    : phase === "summary" && !g.practice && g.depot !== "parked"
+                      ? `Drive back to ${line?.def.termini[g.trip === 0 ? 0 : 1] ?? ""}`
+                      : "Start shift"}
+                </button>
+              </div>
+              {(phase === "menu" || phase === "summary") && (
+                <section
+                  aria-labelledby="rail-menu-heading"
+                  className="border-t border-border pt-4"
+                >
+                  <h2
+                    id="rail-menu-heading"
+                    className="mb-3 font-display text-xl font-semibold uppercase tracking-wider text-primary"
+                  >
+                    Rail
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    {g.rail.lines.map((l, i) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => startRail(i)}
+                        className="rounded-md border border-primary bg-secondary px-5 py-3 text-primary"
+                      >
+                        Drive rail {l.id} · {l.name}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
           ) : (
             <div className="w-56" role="status">
