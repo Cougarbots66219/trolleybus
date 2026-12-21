@@ -8,6 +8,7 @@ import cityModel from "@/assets/models/city.glb.asset.json";
 import { TILES_X, TILES_Z, TILE_H, TILE_W, TERMINAL_SITES } from "../sim/world";
 import { getGame, setUi, useUi } from "../store";
 import { terminalAccessAreas } from "../sim/terminal";
+import { railPortals } from "../sim/rail";
 import { viewRange } from "../view";
 import { isOriginalCityPaint } from "./cityVisibility";
 
@@ -24,7 +25,7 @@ function cutTerminal(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]) {
 
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <clipping_planes_fragment>",
-    `#include <clipping_planes_fragment>\n${[...TERMINAL_SITES, ...getGame().terminals.flatMap((t) => terminalAccessAreas(t, getGame().net))].map((s) => `if (vTerminalWorld.x > ${s.minX.toFixed(1)} && vTerminalWorld.x < ${s.maxX.toFixed(1)} && vTerminalWorld.z > ${s.minZ.toFixed(1)} && vTerminalWorld.z < ${s.maxZ.toFixed(1)} && vTerminalWorld.y > 0.05) discard;`).join("\n")}`,
+    `#include <clipping_planes_fragment>\n${[...TERMINAL_SITES, ...railPortals(getGame().rail.lines), ...getGame().terminals.flatMap((t) => terminalAccessAreas(t, getGame().net))].map((s) => `if (vTerminalWorld.x > ${s.minX.toFixed(1)} && vTerminalWorld.x < ${s.maxX.toFixed(1)} && vTerminalWorld.z > ${s.minZ.toFixed(1)} && vTerminalWorld.z < ${s.maxZ.toFixed(1)} && vTerminalWorld.y > -0.05) discard;`).join("\n")}`,
   );
 }
 
@@ -54,7 +55,7 @@ function makeTile(source: THREE.Object3D, ix: number, iz: number, aniso: number)
       c.clippingPlanes = planes;
       // Clear this one redeveloped block in world space, including joined model meshes.
       c.onBeforeCompile = cutTerminal;
-      c.customProgramCacheKey = () => "terminal-clearing-v3";
+      c.customProgramCacheKey = () => "terminal-rail-clearing-v4";
       const std = c as THREE.MeshStandardMaterial;
       for (const tex of [std.map, std.normalMap, std.roughnessMap]) if (tex) tex.anisotropy = aniso;
       cache.set(m, c);
@@ -149,7 +150,7 @@ export function City() {
       // Skip whole remote tiles before visiting individual blocks or drawing their children.
       const dx = Math.max(0, Math.abs(p.x - chunk.tile.position.x) - TILE_W / 2 - 220);
       const dz = Math.max(0, Math.abs(p.z - chunk.tile.position.z) - TILE_H / 2 - 100);
-      chunk.tile.visible = dx * dx + dz * dz < range * range;
+      chunk.tile.visible = p.y >= 0 && dx * dx + dz * dz < range * range;
       if (!chunk.tile.visible) continue;
       for (const part of chunk.parts) {
         const reach = range + part.radius;

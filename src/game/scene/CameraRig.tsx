@@ -4,6 +4,7 @@ import * as THREE from "three";
 
 import { ORIGIN_AHEAD } from "../sim/bus";
 import { getGame, getUi } from "../store";
+import { railPoint } from "../sim/rail";
 import { cockpitPose } from "./busPose";
 
 const want = new THREE.Vector3();
@@ -17,7 +18,26 @@ export function CameraRig() {
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    const b = getGame().bus;
+    const g = getGame();
+    const b = g.bus;
+    const train = g.rail.trains[g.rail.player ?? -1];
+    const line = train && g.rail.lines[train.line];
+    if (g.mode === "train" && train && line) {
+      const p = railPoint(line, train.s, train.dir),
+        fx = Math.sin(p.heading),
+        fz = Math.cos(p.heading);
+      const cab = getUi().camera === "cockpit";
+      camera.up.set(0, 1, 0);
+      camera.position.set(
+        p.x - fx * (cab ? -8 : 24),
+        p.y + (cab ? 2.4 : p.y < -0.2 ? 3.8 : 7),
+        p.z - fz * (cab ? -8 : 24),
+      );
+      camera.lookAt(p.x + fx * 35, p.y + 2.2, p.z + fz * 35);
+      camera.fov = cab ? 72 : 58;
+      camera.updateProjectionMatrix();
+      return;
+    }
     const mode = getUi().camera;
     camera.up.set(0, 1, 0);
     const fx = Math.sin(b.heading);

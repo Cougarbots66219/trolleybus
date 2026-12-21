@@ -39,7 +39,7 @@ const clock = (s: number) =>
 
 function read(g: Game) {
   const b = g.bus;
-  const st = g.stops[g.activeStop];
+  const st = g.depot === "driving" ? g.depotStop : g.stops[g.activeStop];
   const e = b.pole.state === "wire" ? g.net.edges[b.pole.edge] : undefined;
   const onCurve = !!e && (e.kind === "left" || e.kind === "right");
   return {
@@ -60,7 +60,7 @@ function read(g: Game) {
     transitCenter: st?.transitCenter ?? "",
     terminal: g.activeStop === g.tripEnd,
     line: g.lines[g.line]?.def.id ?? "",
-    dest: destination(g),
+    dest: g.depot === "driving" ? "Chambers Depot · hold Space in the bay to park" : destination(g),
     tripStops: g.tripStops,
     pathDist: g.nav.path?.dist ?? -1,
     offWire: g.nav.offWire,
@@ -188,7 +188,7 @@ export function Hud() {
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
   }, []);
-  if (s.phase !== "driving" || ui.paused) return null;
+  if (getGame().mode === "train" || s.phase !== "driving" || ui.paused) return null;
   const cam = wireCamRect(view.w, view.h, isTouch());
   const g = getGame();
 
@@ -423,7 +423,8 @@ export function Hud() {
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-                <GraduationCap className="h-3.5 w-3.5" /> {s.practice ? "Separate practice lesson" : "Instructor"}
+                <GraduationCap className="h-3.5 w-3.5" />{" "}
+                {s.practice ? "Separate practice lesson" : "Instructor"}
               </div>
               <div className="font-display text-2xl font-semibold uppercase leading-tight tracking-wide text-primary">
                 {s.cue.title}

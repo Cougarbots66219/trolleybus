@@ -1,0 +1,85 @@
+import { describe, it, expect } from "vitest";
+import {
+  createRail,
+  driveTrain,
+  railHeight,
+  railPoint,
+  stepRail,
+  trainDoors,
+} from "@/game/sim/rail";
+const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+describe("mixed rail service", () => {
+  it("has two lines each with surface, ramps and underground sections", () => {
+    const r = createRail();
+    expect(r.lines).toHaveLength(2);
+    for (const l of r.lines) {
+      expect(railHeight(l, 20)).toBe(0.12);
+      expect(railHeight(l, l.length / 2)).toBeLessThan(-9);
+      expect(railHeight(l, l.length - 20)).toBe(0.12);
+      expect(l.stations.length).toBeGreaterThan(4);
+    }
+  });
+  it("keeps crossing underground tracks at separate heights", () => {
+    const r = createRail();
+    const a = r.lines[0]!,
+      b = r.lines[1]!;
+    expect(Math.abs(railHeight(a, b.c - a.start) - railHeight(b, a.c - b.start))).toBeGreaterThan(
+      5,
+    );
+  });
+  it("runs automatically alongside a player-operated train", () => {
+    const r = createRail();
+    driveTrain(r, 0);
+    const t = r.trains[r.player!]!;
+    const other = r.trains[2]!;
+    const s = t.s,
+      os = other.s;
+    for (let n = 0; n < 2400; n++) stepRail(r, { ...idle, throttle: 1 }, 1 / 60, n / 60);
+    expect(t.s).toBeGreaterThan(s);
+    expect(other.s).not.toBe(os);
+    expect(railPoint(r.lines[0]!, t.s, t.dir).y).toBe(0.12);
+  });
+  it("keeps doors locked while moving and requires station service before advancing", () => {
+    const r = createRail();
+    driveTrain(r, 0);
+    const t = r.trains[0]!;
+    const l = r.lines[0]!;
+    t.s = l.stations[t.next]!.s;
+    t.v = 2;
+    expect(trainDoors(r)).toBe(false);
+    t.v = 0;
+    expect(trainDoors(r)).toBe(true);
+    expect(trainDoors(r)).toBe(false);
+    stepRail(r, idle, 5, 0);
+    expect(trainDoors(r)).toBe(true);
+    expect(t.served).toBe(1);
+  });
+  it("waits for occupied surface tracks and moves after they clear", () => {
+    const r = createRail();
+    driveTrain(r, 0);
+    const t = r.trains[0]!,
+      l = r.lines[0]!,
+      p = railPoint(l, t.s, 1),
+      start = t.s;
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0, undefined, [{ x: p.x + 12, z: p.z, r: 2 }]);
+    expect(t.s).toBe(start);
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0);
+    expect(t.s).toBeGreaterThan(start);
+  });
+  it("does not propel the player train without power and stops at route completion", () => {
+    const r = createRail();
+    driveTrain(r, 0);
+    const t = r.trains[0]!;
+    const s = t.s;
+    stepRail(r, idle, 1, 0);
+    expect(t.s).toBe(s);
+    t.next = r.lines[0]!.stations.length - 1;
+    t.s = r.lines[0]!.stations[t.next]!.s;
+    trainDoors(r);
+    stepRail(r, idle, 5, 0);
+    trainDoors(r);
+    expect(t.complete).toBe(true);
+    stepRail(r, { ...idle, throttle: 1 }, 1, 0);
+    expect(t.v).toBe(0);
+  });
+});

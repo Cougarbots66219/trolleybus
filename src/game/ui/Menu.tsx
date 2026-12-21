@@ -3,7 +3,8 @@ import { Star } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { setMuted, startAudio } from "../audio";
-import { createGame, destination, rating, startShift, turnBack } from "../sim/game";
+import { createGame, destination, rating, startShift, turnBack, driveToDepot } from "../sim/game";
+import { startRail } from "./RailHud";
 import { startPractice } from "../sim/practice";
 import { type TimeOfDay, type Weather, getGame, setUi, useUi } from "../store";
 
@@ -59,6 +60,8 @@ const WEATHERS: readonly Weather[] = ["clear", "rain", "fog"];
 const QUALITIES = ["high", "low"] as const;
 const ON_OFF = ["off", "on"] as const;
 
+const gModeTrain = () => getGame().mode === "train";
+
 export function Menu() {
   const ui = useUi();
   const { progress } = useProgress();
@@ -81,6 +84,7 @@ export function Menu() {
     });
   }, [phase, g]);
 
+  if (gModeTrain()) return null;
   if (phase === "driving" && !ui.paused) return null;
 
   const begin = (training = ui.training) => {
@@ -88,6 +92,7 @@ export function Menu() {
     setMuted(!ui.sound);
     // after a trip the bus stays at the terminal and drives the line the other way
     if (g.practice) Object.assign(g, createGame(g.line));
+    else if (g.depot === "parked") Object.assign(g, createGame(g.line));
     else if (g.phase === "summary") turnBack(g);
     startShift(g);
     setPhase("driving");
@@ -138,14 +143,22 @@ export function Menu() {
 
         {phase === "summary" && g.practice ? (
           <div className="py-6">
-            <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">Practice complete</h2>
-            <p className="mt-3 text-foreground">You practised driving, braking, signalling, complete door service and recovering the poles. Your lesson is separate from route earnings.</p>
-            <p className="mt-2 text-muted-foreground">Start a fresh regular shift on your chosen line, or repeat the lesson. Transit center calls are always mandatory: stop, open the doors, finish service and close them.</p>
+            <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">
+              Practice complete
+            </h2>
+            <p className="mt-3 text-foreground">
+              You practised driving, braking, signalling, complete door service and recovering the
+              poles. Your lesson is separate from route earnings.
+            </p>
+            <p className="mt-2 text-muted-foreground">
+              Start a fresh regular shift on your chosen line, or repeat the lesson. Transit center
+              calls are always mandatory: stop, open the doors, finish service and close them.
+            </p>
           </div>
         ) : phase === "summary" ? (
           <div className="py-6">
             <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">
-              Arrived at {destination(g)}
+              {g.depot === "parked" ? "Parked at Chambers Depot" : `Arrived at ${destination(g)}`}
             </h2>
             <div className="mt-2 flex gap-1" aria-label={`${stars} out of 5 stars`}>
               {[1, 2, 3, 4, 5].map((i) => (
@@ -203,11 +216,10 @@ export function Menu() {
                 and dewire recovery, with no time limit. Then start a fresh regular route.
               </p>
               <p>
-                <span className="text-foreground">Chambers Transit Center</span>: enter the
-                indoor bus hall at {g.terminal.streetName}. Line 14 uses Bay A; line 30 uses Bay B.
-                Market Transit Center serves lines 1 and 22. Follow the wired loops back out.
-                Ordinary street stops use the original sidewalk; only selected stops have
-                bulge-outs.
+                <span className="text-foreground">Chambers Transit Center</span>: enter the indoor
+                bus hall at {g.terminal.streetName}. Line 14 uses Bay A; line 30 uses Bay B. Market
+                Transit Center serves lines 1 and 22. Follow the wired loops back out. Ordinary
+                street stops use the original sidewalk; only selected stops have bulge-outs.
               </p>
             </div>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
@@ -264,39 +276,65 @@ export function Menu() {
           </div>
           {ui.ready ? (
             <div className="flex flex-wrap gap-2">
-            {ui.paused && g.practice && phase === "driving" && (
+              {ui.paused && g.practice && phase === "driving" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    Object.assign(g, createGame(g.line));
+                    setPhase("menu");
+                    setUi({ paused: false, training: false });
+                  }}
+                  className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
+                >
+                  Leave practice
+                </button>
+              )}
+              {(phase === "menu" || (phase === "summary" && g.practice)) && (
+                <button
+                  type="button"
+                  onClick={practice}
+                  className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
+                >
+                  {g.practice ? "Repeat practice lesson" : "Beginner training"}
+                </button>
+              )}
+              {phase === "summary" && !g.practice && g.depot === "none" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    driveToDepot(g);
+                    setPhase(g.phase);
+                    setUi({ paused: false });
+                  }}
+                  className="rounded-md border border-primary bg-secondary px-5 py-3 text-primary"
+                >
+                  Drive to depot
+                </button>
+              )}
+              {(phase === "menu" || phase === "summary") &&
+                g.rail.lines.map((l, i) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() => startRail(i)}
+                    className="rounded-md border border-primary bg-secondary px-5 py-3 text-primary"
+                  >
+                    Drive rail {l.id} · {l.name}
+                  </button>
+                ))}
               <button
                 type="button"
-                onClick={() => {
-                  Object.assign(g, createGame(g.line));
-                  setPhase("menu");
-                  setUi({ paused: false, training: false });
-                }}
-                className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
+                onClick={
+                  ui.paused && phase === "driving" ? () => setUi({ paused: false }) : () => begin()
+                }
+                className="rounded-md bg-primary px-8 py-3 font-display text-2xl font-semibold uppercase tracking-wider text-primary-foreground shadow-lg transition-transform hover:scale-[1.03] active:scale-95"
               >
-                Leave practice
+                {ui.paused && phase === "driving"
+                  ? "Resume"
+                  : phase === "summary" && !g.practice && g.depot !== "parked"
+                    ? `Drive back to ${line?.def.termini[g.trip === 0 ? 0 : 1] ?? ""}`
+                    : "Start shift"}
               </button>
-            )}
-            {(phase === "menu" || (phase === "summary" && g.practice)) && (
-              <button
-                type="button"
-                onClick={practice}
-                className="rounded-md border border-primary bg-secondary px-5 py-3 font-display text-xl font-semibold uppercase tracking-wider text-foreground"
-              >
-                {g.practice ? "Repeat practice lesson" : "Beginner training"}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={ui.paused && phase === "driving" ? () => setUi({ paused: false }) : () => begin()}
-              className="rounded-md bg-primary px-8 py-3 font-display text-2xl font-semibold uppercase tracking-wider text-primary-foreground shadow-lg transition-transform hover:scale-[1.03] active:scale-95"
-            >
-              {ui.paused && phase === "driving"
-                ? "Resume"
-                : phase === "summary" && !g.practice
-                  ? `Drive back to ${line?.def.termini[g.trip === 0 ? 0 : 1] ?? ""}`
-                  : "Start shift"}
-            </button>
             </div>
           ) : (
             <div className="w-56" role="status">
@@ -315,7 +353,7 @@ export function Menu() {
         <p className="mt-5 text-[0.7rem] leading-relaxed text-muted-foreground">
           Bus based on “New Flyer Xcelsior XN40 – Bus Simulator 17” by Villanueva-Jonatan-32621
           (sketchfab.com/vj32621), licensed CC BY 4.0, repainted and fitted with trolley poles.
-          Traffic models by Kenney (CC0).
+          Traffic and low-poly rail models by Kenney (CC0).
         </p>
       </div>
     </div>

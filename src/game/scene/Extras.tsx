@@ -124,17 +124,42 @@ export function TrafficView() {
   const transform = useMemo(() => new THREE.Object3D(), []);
   const fleetRig = useMemo(() => {
     const count = getGame().traffic.cars.filter((c) => c.kind === "bus").length * 2;
-    const steel = new THREE.MeshStandardMaterial({ color: "#555f65", metalness: 0.75, roughness: 0.35 });
-    const rods = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.025, 0.04, 1, 8), steel, count);
+    const steel = new THREE.MeshStandardMaterial({
+      color: "#555f65",
+      metalness: 0.75,
+      roughness: 0.35,
+    });
+    const rods = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.025, 0.04, 1, 8),
+      steel,
+      count,
+    );
     const shoes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.09, 0.35), steel, count);
-    const bases = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.16, 0.12, 12), steel, count);
-    for (const mesh of [rods, shoes, bases]) { mesh.frustumCulled = false; mesh.castShadow = true; }
-    return { rods, shoes, bases, steel, direction: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) };
+    const bases = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.14, 0.16, 0.12, 12),
+      steel,
+      count,
+    );
+    for (const mesh of [rods, shoes, bases]) {
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+    }
+    return {
+      rods,
+      shoes,
+      bases,
+      steel,
+      direction: new THREE.Vector3(),
+      up: new THREE.Vector3(0, 1, 0),
+    };
   }, []);
-  useEffect(() => () => {
-    for (const mesh of [fleetRig.rods, fleetRig.shoes, fleetRig.bases]) mesh.geometry.dispose();
-    fleetRig.steel.dispose();
-  }, [fleetRig]);
+  useEffect(
+    () => () => {
+      for (const mesh of [fleetRig.rods, fleetRig.shoes, fleetRig.bases]) mesh.geometry.dispose();
+      fleetRig.steel.dispose();
+    },
+    [fleetRig],
+  );
   useEffect(
     () => () => {
       const owned = new Set<THREE.Material>();
@@ -181,7 +206,8 @@ export function TrafficView() {
         fleetRig.bases.setMatrixAt(pole++, transform.matrix);
       }
     }
-    for (const mesh of [fleetRig.rods, fleetRig.shoes, fleetRig.bases]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [fleetRig.rods, fleetRig.shoes, fleetRig.bases])
+      mesh.instanceMatrix.needsUpdate = true;
     for (const batch of batches) {
       for (const [instance, index] of batch.cars.entries()) {
         const car = g.traffic.cars[index];
@@ -340,7 +366,7 @@ export function StopsLayer() {
   };
 
   useFrame((state) => {
-    const st = g.stops[g.activeStop];
+    const st = g.depot === "driving" ? (g.depotStop ?? undefined) : g.stops[g.activeStop];
     const count = st ? Math.min(MAX, st.waiting) : 0;
     if (shown.current.stop !== g.activeStop || shown.current.count !== count) {
       shown.current = { stop: g.activeStop, count };
@@ -357,7 +383,7 @@ export function StopsLayer() {
       pin.current.position.set(-(st.curb + 1.6), 6.2 + Math.sin(t * 2.4) * 0.35, -2);
       pin.current.rotation.y = t * 1.5;
       const mat = pin.current.material as THREE.MeshStandardMaterial;
-      const needed = stopNeeded(g);
+      const needed = g.depot === "driving" || stopNeeded(g);
       mat.color.set(needed ? "#ffb020" : "#ef3333");
       mat.emissive.set(needed ? "#ff9500" : "#ef3333");
     }

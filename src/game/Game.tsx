@@ -10,6 +10,9 @@ import { BusLanes } from "./scene/BusLanes";
 import { BikeLanes } from "./scene/BikeLanes";
 import { BusView } from "./scene/BusView";
 import { CameraRig } from "./scene/CameraRig";
+import { Depot } from "./scene/Depot";
+import { Railway } from "./scene/Railway";
+import { RailHud } from "./ui/RailHud";
 import { City } from "./scene/City";
 import { Rain, Sparks, StopsLayer, TrafficView } from "./scene/Extras";
 import { StopLights } from "./scene/StopLights";
@@ -37,6 +40,14 @@ import { Hud } from "./ui/Hud";
 import { Menu } from "./ui/Menu";
 
 /** The one place the simulation, sound and one-shot effects advance, before anything draws. */
+function StreetScene({ children }: { children: React.ReactNode }) {
+  const root = useRef<THREE.Group>(null);
+  useFrame(({ camera }) => {
+    if (root.current) root.current.visible = camera.position.y >= 0;
+  });
+  return <group ref={root}>{children}</group>;
+}
+
 function Stepper() {
   const coach = useRef({ at: 0, key: "" });
   useFrame((_, delta) => {
@@ -102,6 +113,7 @@ function useKeyboard() {
       if (e.code === "KeyQ") actionSignal(g, -1);
       if (e.code === "KeyE") actionSignal(g, 1);
       if (e.code === "KeyF") actionDoors(g);
+      if (g.mode === "train") return;
       if (e.code === "KeyR") actionRestring(g);
       if (e.code === "KeyP") actionPoles(g);
       if (e.code === "KeyT") actionTow(g);
@@ -156,32 +168,40 @@ export default function Game() {
       >
         <Stepper />
         <Atmosphere />
+        <StreetScene>
+          <Suspense fallback={null}>
+            <City />
+          </Suspense>
+          <Wires net={net} />
+          <BusLanes net={net} />
+          <BikeLanes />
+          <RoadMarkings />
+          <Bulbs />
+          <TransitCenter />
+          <Depot />
+
+          <StreetLife />
+          <StopsLayer />
+          <StreetSigns />
+          <StopLights />
+          <PedestrianLights />
+          <Suspense fallback={null}>
+            <BusView />
+          </Suspense>
+          <Suspense fallback={null}>
+            <TrafficView />
+          </Suspense>
+          <Sparks />
+          <Rain />
+        </StreetScene>
         <Suspense fallback={null}>
-          <City />
+          <Railway />
         </Suspense>
-        <Wires net={net} />
-        <BusLanes net={net} />
-        <BikeLanes />
-        <RoadMarkings />
-        <Bulbs />
-        <TransitCenter />
-        <StreetLife />
-        <StopsLayer />
-        <StreetSigns />
-        <StopLights />
-        <PedestrianLights />
-        <Suspense fallback={null}>
-          <BusView />
-        </Suspense>
-        <Suspense fallback={null}>
-          <TrafficView />
-        </Suspense>
-        <Sparks />
-        <Rain />
         <CameraRig />
         <WireCam />
       </Canvas>
       <Hud />
+      <RailHud />
       <Menu />
     </div>
   );

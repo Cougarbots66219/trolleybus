@@ -1,7 +1,7 @@
 # Roadmap
 
-- [ ] Add a bus depot and an end-of-route choice to continue or go to the depot — depot travel choice pending
-- [ ] Add mixed street-running and underground rail, provisionally with two lines — rail type selected; train-control choice pending. Use the existing wide-road grid for corridor planning; hold train controls and final track/station placement until that choice arrives.
+- [x] Add a bus depot and an end-of-route choice to continue or drive there — Chambers wired depot bay, directions and parking checked live
+- [x] Add two mixed street-running and underground rail lines — automatic service, player driving, stations and underground view checked
 
 - [x] Lower the cab camera for overhead stoplight visibility
 - [x] Make the arrow above an optional stop red and check required stops keep their normal color

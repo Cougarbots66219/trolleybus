@@ -47,9 +47,18 @@ import {
   stepTransitPriority,
   type TransitPriority,
 } from "./signals";
-import { type Traffic, type TrafficHazard, createTraffic, excludePlayerTrip, recycleTraffic, stepTraffic } from "./traffic";
+import {
+  type Traffic,
+  type TrafficHazard,
+  createTraffic,
+  excludePlayerTrip,
+  recycleTraffic,
+  stepTraffic,
+} from "./traffic";
 import { type Terminal, connectTerminal } from "./terminal";
 import { type StreetLife, createStreetLife, stepStreetLife } from "./streetlife";
+
+import { createRail, stepRail, railPoint, TRAIN_LENGTH, trainDoors, type Rail } from "./rail";
 
 export type { Line, Stop } from "./lines";
 
@@ -84,6 +93,10 @@ export interface Toast {
 }
 
 export interface Game {
+  mode: "bus" | "train";
+  rail: Rail;
+  depot: "none" | "driving" | "parked";
+  depotStop: Stop | null;
   practice: Practice | null;
   net: Network;
   bus: Bus;
@@ -230,6 +243,10 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
   for (let i = 0; i < 4; i++) recycleTraffic(traffic, bus.x, bus.z);
   const range = tripRange(line, trip);
   const g: Game = {
+    mode: "bus",
+    rail: createRail(),
+    depot: "none",
+    depotStop: null,
     practice: null,
     net,
     bus,
@@ -342,11 +359,11 @@ function pathAlongLine(g: Game, edge: number, s: number, stop: Stop): Path | nul
 function updateNav(g: Game) {
   const nav = g.nav;
   const pos = navPosition(g);
-  const stop = g.stops[g.activeStop];
+  const stop = g.depot === "driving" ? g.depotStop : g.stops[g.activeStop];
   nav.offWire = !pos;
   nav.path =
     pos && stop
-      ? (pathAlongLine(g, pos.edge, pos.s, stop) ??
+      ? ((g.depot === "driving" ? null : pathAlongLine(g, pos.edge, pos.s, stop)) ??
         findPath(g.net, pos.edge, pos.s, stop.edge, stop.s))
       : null;
   nav.nextKind = null;
@@ -418,8 +435,7 @@ export const PASS_NOTICE = 150;
 export function stopNeeded(g: Game): boolean {
   const st = g.stops[g.activeStop];
   return (
-    !!st &&
-    (g.activeStop === g.tripEnd || !!st.transitBay || st.waiting > 0 || g.request.will)
+    !!st && (g.activeStop === g.tripEnd || !!st.transitBay || st.waiting > 0 || g.request.will)
   );
 }
 
@@ -451,6 +467,9 @@ function stepRequest(g: Game) {
 }
 
 export function startShift(g: Game) {
+  g.mode = "bus";
+  g.depot = "none";
+  g.depotStop = null;
   g.practice = null;
   g.phase = "driving";
   g.passengers = 0;
@@ -555,7 +574,12 @@ function stepService(g: Game, dt: number) {
   }
 
   const started = sv.state !== "idle";
-  if (g.inZone && b.doorsOpen && b.doors > 0.95 && (!(st.transitBay || g.practice) || Math.abs(b.v) <= 0.2)) {
+  if (
+    g.inZone &&
+    b.doorsOpen &&
+    b.doors > 0.95 &&
+    (!(st.transitBay || g.practice) || Math.abs(b.v) <= 0.2)
+  ) {
     if (sv.state === "idle") {
       const last = g.activeStop === g.tripEnd;
       // people get off only where the bus ends its trip or where somebody rang the bell
@@ -680,11 +704,13 @@ function stepLights(g: Game) {
   if (crossing && !g.inCrossing && b.v > 1) {
     const alongAvenue = Math.abs(fz) > Math.abs(fx);
     const control = controlAt(crossing.x, crossing.z);
-    const walk = pedestrianState(g.clock, signalOffset(crossing.x, crossing.z, g.priority)) === GREEN;
+    const walk =
+      pedestrianState(g.clock, signalOffset(crossing.x, crossing.z, g.priority)) === GREEN;
     if (control === "signal" || walk) {
       if (
         walk ||
-        movementState(g.clock, crossing.x, crossing.z, alongAvenue, b.signal === -1, g.priority) === RED
+        movementState(g.clock, crossing.x, crossing.z, alongAvenue, b.signal === -1, g.priority) ===
+          RED
       ) {
         g.redLights++;
         say(
@@ -711,18 +737,54 @@ const trafficHazards: TrafficHazard[] = [];
 
 export function stepGame(g: Game, input: BusInput, dt: number) {
   g.clock += dt;
+  stepRail(
+    g.rail,
+    g.phase === "driving" && g.mode === "train"
+      ? input
+      : { throttle: 0, brake: 1, steer: 0, handbrake: true },
+    dt,
+    g.clock,
+    g.priority,
+    g.traffic.cars.map((c) => ({ x: c.x, z: c.z, r: c.kind === "bus" ? 5 : 2 })),
+  );
+  if (g.mode === "train") {
+    const t = g.rail.trains[g.rail.player ?? -1];
+    if (t?.complete) g.phase = "summary";
+  }
   const b = g.bus;
   stepTransitPriority(g.priority, g.clock);
-  const approach = lightAhead(b.x, b.z, Math.sin(b.heading), Math.cos(b.heading), g.clock, b.signal === -1, g.priority);
+  const approach = lightAhead(
+    b.x,
+    b.z,
+    Math.sin(b.heading),
+    Math.cos(b.heading),
+    g.clock,
+    b.signal === -1,
+    g.priority,
+  );
   if (approach?.crossing && approach.dist < 100 && !b.doorsOpen)
-    requestTransitPriority(g.priority, g.clock, approach.crossing.x, approach.crossing.z,
-      Math.abs(Math.cos(b.heading)) > Math.abs(Math.sin(b.heading)), b.signal === -1);
+    requestTransitPriority(
+      g.priority,
+      g.clock,
+      approach.crossing.x,
+      approach.crossing.z,
+      Math.abs(Math.cos(b.heading)) > Math.abs(Math.sin(b.heading)),
+      b.signal === -1,
+    );
   for (const bus of g.traffic.cars.filter((c) => c.kind === "bus")) {
     const e = g.traffic.net.edges[bus.edge];
-    const next = g.traffic.net.edges[bus.routePath[(bus.routeIndex + 1) % bus.routePath.length] ?? -1];
+    const next =
+      g.traffic.net.edges[bus.routePath[(bus.routeIndex + 1) % bus.routePath.length] ?? -1];
     const j = g.traffic.net.junctions[next?.junction ?? -1];
     if (e?.kind === "lane" && e.len - bus.s < 100 && j)
-      requestTransitPriority(g.priority, g.clock, j.x, j.z, e.heading % 2 === 0, next?.kind === "left");
+      requestTransitPriority(
+        g.priority,
+        g.clock,
+        j.x,
+        j.z,
+        e.heading % 2 === 0,
+        next?.kind === "left",
+      );
   }
   const fx = Math.sin(b.heading);
   const fz = Math.cos(b.heading);
@@ -737,9 +799,22 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   trafficHazards.length = 0;
   trafficHazards.push(
     ...busPts,
-    ...g.streetLife.walkers.filter((p) => p.crossing && p.s > 1 && p.s < p.len - 1)
+    ...g.streetLife.walkers
+      .filter((p) => p.crossing && p.s > 1 && p.s < p.len - 1)
       .map((p) => ({ x: p.x, z: p.z, r: 0.3 })),
   );
+  for (const t of g.rail.trains) {
+    const l = g.rail.lines[t.line];
+    if (!l) continue;
+    const p = railPoint(l, t.s, t.dir);
+    if (p.y < -0.2) continue;
+    for (let o = -TRAIN_LENGTH / 2; o <= TRAIN_LENGTH / 2; o += 3)
+      trafficHazards.push({
+        x: p.x + Math.sin(p.heading) * o,
+        z: p.z + Math.cos(p.heading) * o,
+        r: 1.4,
+      });
+  }
   stepTraffic(g.traffic, dt, trafficHazards, g.clock, g.priority);
   carCircles.length = 0;
   for (const c of g.traffic.cars) {
@@ -764,10 +839,14 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   for (const p of g.streetLife.walkers)
     if (p.crossing && Math.hypot(p.x - b.x, p.z - b.z) < 25)
       carCircles.push({ x: p.x, z: p.z, r: 0.3 });
+  for (const h of trafficHazards.slice(busPts.length))
+    if (Math.hypot(h.x - b.x, h.z - b.z) < 35) carCircles.push({ x: h.x, z: h.z, r: h.r ?? 1.4 });
   stepBus(
     b,
     g.net,
-    g.phase === "driving" ? input : { throttle: 0, brake: 1, steer: 0, handbrake: true },
+    g.phase === "driving" && g.mode === "bus"
+      ? input
+      : { throttle: 0, brake: 1, steer: 0, handbrake: true },
     dt,
     carCircles,
   );
@@ -777,16 +856,43 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
   g.trafficTimer -= dt;
   if (g.trafficTimer <= 0) {
     g.trafficTimer = 1;
-    recycleTraffic(g.traffic, b.x, b.z);
+    const train = g.rail.trains[g.rail.player ?? -1];
+    const line = train && g.rail.lines[train.line];
+    const focus = g.mode === "train" && train && line ? railPoint(line, train.s, train.dir) : b;
+    recycleTraffic(g.traffic, focus.x, focus.z);
     if (g.streetLife.walkers.every((p) => Math.hypot(p.x - b.x, p.z - b.z) > 420))
-      g.streetLife = createStreetLife(g.traffic.net, b.x, b.z);
+      g.streetLife = createStreetLife(g.traffic.net, focus.x, focus.z);
   }
-  if (g.phase !== "driving") return;
+  if (g.phase !== "driving" || g.mode === "train") return;
   stepLights(g);
   g.legTime += dt;
   if (b.gear === 0 && input.throttle > 0.1 && g.cooldown.gear <= 0) {
     g.cooldown.gear = 4;
     say(g, "The bus is in neutral. Shift to D (X) to drive.", "info", 3);
+  }
+  if (g.depot === "driving") {
+    const st = g.depotStop;
+    if (
+      st &&
+      Math.hypot(
+        b.x + Math.sin(b.heading) * ORIGIN_AHEAD - st.x,
+        b.z + Math.cos(b.heading) * ORIGIN_AHEAD - st.z,
+      ) < 7 &&
+      Math.abs(b.v) < 0.15 &&
+      input.handbrake
+    ) {
+      g.depot = "parked";
+      g.phase = "summary";
+      g.nav.path = null;
+      say(g, "Parked at Chambers Depot. Choose your next shift.", "good", 8);
+    } else {
+      g.navTimer -= dt;
+      if (g.navTimer <= 0) {
+        g.navTimer = 0.5;
+        updateNav(g);
+      }
+    }
+    return;
   }
   stepRequest(g);
   stepService(g, dt);
@@ -800,6 +906,10 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
 
 // ---- driver actions ---------------------------------------------------------
 export function actionDoors(g: Game) {
+  if (g.mode === "train") {
+    trainDoors(g.rail);
+    return;
+  }
   if (!toggleDoors(g.bus)) say(g, "Stop the bus before opening the doors.", "bad", 3);
 }
 
@@ -853,8 +963,12 @@ export function actionTow(g: Game) {
   const candidate = createBus(b.x, b.z, b.heading);
   let landing: { edge: number; s: number } | undefined;
   for (let lane = 0; lane < 12 && !landing; lane++) {
-    const n = nearestOnNetwork(g.net, b.x, b.z,
-      (e) => e.kind === "lane" && e.len > 40 && !checked.has(e.id));
+    const n = nearestOnNetwork(
+      g.net,
+      b.x,
+      b.z,
+      (e) => e.kind === "lane" && e.len > 40 && !checked.has(e.id),
+    );
     if (!n || n.dist > 160) break;
     checked.add(n.edge);
     const e = g.net.edges[n.edge]!;
@@ -865,20 +979,50 @@ export function actionTow(g: Game) {
         if (s < 2 || s > e.len - 25) continue;
         placeOnWire(candidate, g.net, n.edge, s);
         if (Math.hypot(candidate.x - b.x, candidate.z - b.z) > 160) continue;
-        const fx = Math.sin(candidate.heading), fz = Math.cos(candidate.heading);
+        const fx = Math.sin(candidate.heading),
+          fz = Math.cos(candidate.heading);
         const occupied = BUS_BODY_OFFSETS.some((off) => {
-          const x = candidate.x + fx * off, z = candidate.z + fz * off;
-          return g.traffic.cars.some((c) => {
-            const dx = x - c.x, dz = z - c.z;
-            const tx = Math.sin(c.heading), tz = Math.cos(c.heading);
-            const along = dx * tx + dz * tz, side = -dx * tz + dz * tx;
-            const half = c.kind === "bus" ? 4.5 : c.kind === "bike" ? 0.5 : 1.6;
-            const radius = c.kind === "bus" ? 1.3 : c.kind === "bike" ? 0.45 : 1.05;
-            return Math.hypot(Math.max(0, Math.abs(along) - half), side) < BUS_BODY_RADIUS + radius + 0.6;
-          }) || g.streetLife.walkers.some((p) =>
-            Math.hypot(x - p.x, z - p.z) < BUS_BODY_RADIUS + 0.9);
+          const x = candidate.x + fx * off,
+            z = candidate.z + fz * off;
+          return (
+            g.traffic.cars.some((c) => {
+              const dx = x - c.x,
+                dz = z - c.z;
+              const tx = Math.sin(c.heading),
+                tz = Math.cos(c.heading);
+              const along = dx * tx + dz * tz,
+                side = -dx * tz + dz * tx;
+              const half = c.kind === "bus" ? 4.5 : c.kind === "bike" ? 0.5 : 1.6;
+              const radius = c.kind === "bus" ? 1.3 : c.kind === "bike" ? 0.45 : 1.05;
+              return (
+                Math.hypot(Math.max(0, Math.abs(along) - half), side) <
+                BUS_BODY_RADIUS + radius + 0.6
+              );
+            }) ||
+            g.rail.trains.some((t) => {
+              const l = g.rail.lines[t.line];
+              if (!l) return false;
+              const p = railPoint(l, t.s, t.dir);
+              if (p.y < -0.2) return false;
+              const dx = x - p.x,
+                dz = z - p.z,
+                tx = Math.sin(p.heading),
+                tz = Math.cos(p.heading);
+              return (
+                Math.hypot(
+                  Math.max(0, Math.abs(dx * tx + dz * tz) - TRAIN_LENGTH / 2),
+                  -dx * tz + dz * tx,
+                ) <
+                BUS_BODY_RADIUS + 1.4 + 0.6
+              );
+            }) ||
+            g.streetLife.walkers.some((p) => Math.hypot(x - p.x, z - p.z) < BUS_BODY_RADIUS + 0.9)
+          );
         });
-        if (!occupied) { landing = { edge: n.edge, s }; break; }
+        if (!occupied) {
+          landing = { edge: n.edge, s };
+          break;
+        }
       }
     }
   }
@@ -903,4 +1047,24 @@ export function rating(g: Game): number {
   r += g.crashes === 0 ? 1 : g.crashes <= 1 ? 0.5 : 0;
   r += 1;
   return Math.round(r * 2) / 2;
+}
+
+/** An off-service parking bay inside the existing wired Chambers facility. */
+export function driveToDepot(g: Game) {
+  if (g.phase !== "summary" || g.practice || g.mode !== "bus") return;
+  g.depotStop = g.terminal.bays[0]?.stop ?? null;
+  if (!g.depotStop) return;
+  g.depot = "driving";
+  g.phase = "driving";
+  g.activeStop = -1;
+  g.passengers = 0;
+  g.bus.doorsOpen = false;
+  g.service.state = "idle";
+  updateNav(g);
+  say(
+    g,
+    "Drive to Chambers Depot. Follow the map to the depot bay, stop and hold Space to park.",
+    "info",
+    12,
+  );
 }

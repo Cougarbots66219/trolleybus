@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { railPoint } from "../sim/rail";
 import { ORIGIN_AHEAD } from "../sim/bus";
 import { AVENUES, BOUNDS, STREETS } from "../sim/world";
 import { getGame } from "../store";
@@ -72,6 +73,22 @@ export function Minimap() {
         ctx.fillRect(hx - 3, hz - 3, 6, 6);
         ctx.font = "bold 8px sans-serif";
         ctx.fillText("TC", hx + 5, hz + 3);
+      }
+      for (const l of g.rail.lines) {
+        ctx.strokeStyle = l.id === "J" ? "#70adca" : "#b18dd0";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let s = 0; s <= l.length; s += 20) {
+          const p = railPoint(l, s, 1);
+          if (s === 0) ctx.moveTo(X(p.x), Z(p.z));
+          else ctx.lineTo(X(p.x), Z(p.z));
+        }
+        ctx.stroke();
+      }
+      if (g.depotStop) {
+        ctx.fillStyle = col("--primary");
+        ctx.font = "bold 9px sans-serif";
+        ctx.fillText("DEPOT", X(g.depotStop.x) + 4, Z(g.depotStop.z));
       }
       const b = g.bus;
       const fx = Math.sin(b.heading);

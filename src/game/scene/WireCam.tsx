@@ -17,7 +17,8 @@ export function WireCam() {
   useFrame(({ gl, scene, camera, size }) => {
     gl.setViewport(0, 0, size.width, size.height);
     gl.render(scene, camera);
-    if (getUi().camera !== "cockpit" || getGame().phase !== "driving") return;
+    if (getGame().mode === "train" || getUi().camera !== "cockpit" || getGame().phase !== "driving")
+      return;
     const b = getGame().bus;
     const fx = Math.sin(b.heading);
     const fz = Math.cos(b.heading);
