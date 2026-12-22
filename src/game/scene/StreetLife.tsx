@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+import { SIDEWALK_WALKERS, CROSSWALK_WALKERS } from "../sim/streetlife";
 import { getGame } from "../store";
 
 /** Small repeated street users: instanced walkers, bicycle frames, wheels and riders. */
@@ -107,10 +108,16 @@ export function StreetLife() {
       frame: mesh(frame, 16),
       wheel: mesh(wheel, 32),
       rider: mesh(rider, 16),
-      torso: mesh(torso, 40),
-      legs: mesh(leg, 80),
+      torso: mesh(torso, SIDEWALK_WALKERS + CROSSWALK_WALKERS),
+      legs: mesh(leg, (SIDEWALK_WALKERS + CROSSWALK_WALKERS) * 2),
     };
   }, []);
+  useMemo(() => {
+    const color = new THREE.Color();
+    const colors = ["#e7a35b", "#5598cf", "#80b27a", "#c9748f", "#a18bcb", "#d8d4c8"];
+    for (let i = 0; i < SIDEWALK_WALKERS + CROSSWALK_WALKERS; i++)
+      built.torso.setColorAt(i, color.set(colors[i % colors.length] ?? "#ffffff"));
+  }, [built]);
   const transform = useMemo(() => new THREE.Object3D(), []);
   const matrix = useMemo(() => new THREE.Matrix4(), []);
   const rotation = useMemo(() => new THREE.Matrix4(), []);

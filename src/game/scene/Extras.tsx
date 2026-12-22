@@ -12,6 +12,7 @@ import busModel from "@/assets/models/trolleybus.glb.asset.json";
 
 import { poleTip } from "../sim/bus";
 import { stopNeeded, type Stop } from "../sim/game";
+import { PARKED_CAR_LIMIT } from "../sim/streetlife";
 import { fleetPoleContacts } from "../sim/traffic";
 import { frameFx, getGame, getUi } from "../store";
 
@@ -106,7 +107,11 @@ export function TrafficView() {
               };
               material.customProgramCacheKey = () => "fleet-stripe-v1";
             }
-            const mesh = new THREE.InstancedMesh(geo, material, cars.length);
+            const mesh = new THREE.InstancedMesh(
+              geo,
+              material,
+              cars.length + (look < 4 ? PARKED_CAR_LIMIT : 0),
+            );
             mesh.castShadow = true;
             mesh.frustumCulled = false;
             meshes.push(mesh);
@@ -132,7 +137,11 @@ export function TrafficView() {
                 roughness: 0.28,
               });
               material.customProgramCacheKey = () => "traffic-sport-v1";
-              const mesh = new THREE.InstancedMesh(geometry, material, cars.length);
+              const mesh = new THREE.InstancedMesh(
+                geometry,
+                material,
+                cars.length + (look < 4 ? PARKED_CAR_LIMIT : 0),
+              );
               mesh.frustumCulled = false;
               mesh.castShadow = true;
               meshes.push(mesh);
@@ -152,7 +161,7 @@ export function TrafficView() {
               if (g) {
                 const mat = new THREE.MeshBasicMaterial({ color, toneMapped: false });
                 mat.customProgramCacheKey = () => "traffic-sport-v1";
-                const mesh = new THREE.InstancedMesh(g, mat, cars.length);
+                const mesh = new THREE.InstancedMesh(g, mat, cars.length + PARKED_CAR_LIMIT);
                 mesh.frustumCulled = false;
                 meshes.push(mesh);
               }
@@ -188,7 +197,11 @@ export function TrafficView() {
             side.rotateY(Math.PI / 2);
             side.translate(1.32, 2.75, 3.5);
             for (const geo of [front, side]) {
-              const mesh = new THREE.InstancedMesh(geo, mat, cars.length);
+              const mesh = new THREE.InstancedMesh(
+                geo,
+                mat,
+                cars.length + (look < 4 ? PARKED_CAR_LIMIT : 0),
+              );
               mesh.frustumCulled = false;
               meshes.push(mesh);
             }
@@ -319,6 +332,17 @@ export function TrafficView() {
           transform.updateMatrix();
           lamps.setMatrixAt(lamp++, transform.matrix);
         }
+    }
+    for (const car of g.parkedCars) {
+      const batch = batches[car.look % 4];
+      if (!batch) continue;
+      const instance = used[car.look % 4] ?? 0;
+      used[car.look % 4] = instance + 1;
+      transform.position.set(car.x, 0, car.z);
+      transform.rotation.set(0, car.heading, 0);
+      transform.scale.setScalar(CAR_SCALE);
+      transform.updateMatrix();
+      for (const mesh of batch.meshes) mesh.setMatrixAt(instance, transform.matrix);
     }
     batches.forEach((batch, look) => {
       for (const mesh of batch.meshes) {

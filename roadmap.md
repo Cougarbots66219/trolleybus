@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Add much denser sidewalk crowds and curbside parked cars — 224 walkers and 128 parked cars checked live; side-street parking keeps crossings and cycle/transit corridors clear; solid bodies and emergency removal tested
+
 - [x] Start K at its northwest loop heading toward Market Transit Center — departure, stop order and onward terminals tested; menu departure checked live
 - [x] Move K’s Columbus Av & 16th St platforms to 15th St in both directions — platform positions and names tested and checked live
 

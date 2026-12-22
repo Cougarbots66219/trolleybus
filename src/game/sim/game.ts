@@ -56,7 +56,14 @@ import {
   stepTraffic,
 } from "./traffic";
 import { type Terminal, connectTerminal } from "./terminal";
-import { type StreetLife, createStreetLife, stepStreetLife } from "./streetlife";
+import {
+  type StreetLife,
+  type ParkedCar,
+  createParkedCars,
+  parkedCarCircles,
+  createStreetLife,
+  stepStreetLife,
+} from "./streetlife";
 
 import {
   createRail,
@@ -111,6 +118,8 @@ export interface Game {
   net: Network;
   bus: Bus;
   traffic: Traffic;
+  parkedCars: ParkedCar[];
+  parkingFocus: { x: number; z: number };
   priority: TransitPriority;
   lines: Line[];
   /** the line being driven, and which way: 0 = outbound, 1 = the trip back */
@@ -261,6 +270,8 @@ export function createGame(lineIndex = 0, trip: 0 | 1 = 0): Game {
     net,
     bus,
     traffic,
+    parkedCars: createParkedCars(bus.x, bus.z),
+    parkingFocus: { x: bus.x, z: bus.z },
     priority: createTransitPriority(),
     lines,
     line: lines.indexOf(line),
@@ -850,6 +861,12 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
         );
     }
   }
+  // Parking is on side streets, outside the moving-traffic graph. Only nearby bodies
+  // need player collision checks; do not add all parked cars to every driver's path probe.
+  for (const p of parkedCarCircles(
+    g.parkedCars.filter((c) => Math.abs(c.x - b.x) + Math.abs(c.z - b.z) < 50),
+  ))
+    if (Math.hypot(p.x - b.x, p.z - b.z) < 35) carCircles.push(p);
   for (const p of g.streetLife.walkers)
     if (p.crossing && Math.hypot(p.x - b.x, p.z - b.z) < 25)
       carCircles.push({ x: p.x, z: p.z, r: 0.3 });
@@ -874,8 +891,20 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
     const line = train && g.rail.lines[train.line];
     const focus = g.mode === "train" && train && line ? railPoint(line, train.s) : b;
     recycleTraffic(g.traffic, focus.x, focus.z);
-    if (g.streetLife.walkers.every((p) => Math.hypot(p.x - b.x, p.z - b.z) > 420))
+    if (g.streetLife.walkers.every((p) => Math.hypot(p.x - focus.x, p.z - focus.z) > 300))
       g.streetLife = createStreetLife(g.traffic.net, focus.x, focus.z);
+    if (Math.hypot(focus.x - g.parkingFocus.x, focus.z - g.parkingFocus.z) > 180) {
+      const fresh = createParkedCars(focus.x, focus.z);
+      const jumped = Math.hypot(focus.x - g.parkingFocus.x, focus.z - g.parkingFocus.z) > 400;
+      const close = g.parkedCars.filter((c) => Math.hypot(c.x - focus.x, c.z - focus.z) < 150);
+      g.parkedCars = jumped
+        ? fresh
+        : [...close, ...fresh.filter((c) => Math.hypot(c.x - focus.x, c.z - focus.z) >= 150)].slice(
+            0,
+            128,
+          );
+      g.parkingFocus = { x: focus.x, z: focus.z };
+    }
   }
   if (g.phase !== "driving" || g.mode === "train") return;
   stepLights(g);
@@ -983,11 +1012,14 @@ export function actionClearTraffic(g: Game): number {
   const train = g.mode === "train" ? g.rail.trains[g.rail.player ?? -1] : undefined;
   const line = train && g.rail.lines[train.line];
   const focus = train && line ? railPoint(line, train.s) : g.bus;
-  const before = g.traffic.cars.length;
+  const before = g.traffic.cars.length + g.parkedCars.length;
   g.traffic.cars = g.traffic.cars.filter(
     (c) => Math.hypot(c.x - focus.x, c.z - focus.z) > CLEAR_TRAFFIC_RADIUS,
   );
-  const removed = before - g.traffic.cars.length;
+  g.parkedCars = g.parkedCars.filter(
+    (c) => Math.hypot(c.x - focus.x, c.z - focus.z) > CLEAR_TRAFFIC_RADIUS,
+  );
+  const removed = before - g.traffic.cars.length - g.parkedCars.length;
   if (removed > 0) {
     // A removed vehicle must not leave a junction permanently reserved.
     for (const lock of g.traffic.locks) {
@@ -1035,7 +1067,7 @@ export function actionTow(g: Game) {
           const x = candidate.x + fx * off,
             z = candidate.z + fz * off;
           return (
-            g.traffic.cars.some((c) => {
+            [...g.traffic.cars, ...g.parkedCars.map((c) => ({ ...c, kind: "car" }))].some((c) => {
               const dx = x - c.x,
                 dz = z - c.z;
               const tx = Math.sin(c.heading),

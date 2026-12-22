@@ -1,15 +1,11 @@
 import { describe, expect, it } from "vitest";
-import {
-  CLEAR_TRAFFIC_RADIUS,
-  actionClearTraffic,
-  createGame,
-  startShift,
-} from "@/game/sim/game";
+import { CLEAR_TRAFFIC_RADIUS, actionClearTraffic, createGame, startShift } from "@/game/sim/game";
 import { driveTrain, railPoint } from "@/game/sim/rail";
 
 describe("emergency traffic removal", () => {
   it("clears nearby road vehicles around the trolleybus without charging the driver", () => {
     const g = createGame();
+    g.parkedCars = [];
     startShift(g);
     g.earnings = 42;
     const [car, bus, bike, far] = g.traffic.cars;
@@ -34,6 +30,7 @@ describe("emergency traffic removal", () => {
 
   it("uses the player tram's position rather than the parked trolleybus", () => {
     const g = createGame();
+    g.parkedCars = [];
     driveTrain(g.rail, 0);
     g.mode = "train";
     g.phase = "driving";
@@ -56,6 +53,7 @@ describe("emergency traffic removal", () => {
 
   it("reports when there is no nearby traffic and leaves the junction state alone", () => {
     const g = createGame();
+    g.parkedCars = [];
     const far = g.traffic.cars[0];
     if (!far) throw new Error("traffic fixture missing");
     Object.assign(far, { x: g.bus.x + CLEAR_TRAFFIC_RADIUS + 1, z: g.bus.z });
