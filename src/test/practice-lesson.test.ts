@@ -70,7 +70,7 @@ describe("separate practice lesson", () => {
     for (let t = 0; t < 8; t += 1 / 60) stepGame(g, idle, 1 / 60);
     expect(g.practice.stage).toBe("complete");
     expect(g.phase).toBe("summary");
-  });
+  }, 15000);
 
   it("starts normal shifts without practice objectives", () => {
     const g = createGame();

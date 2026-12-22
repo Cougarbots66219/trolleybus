@@ -69,6 +69,7 @@ import {
   createRail,
   stepRail,
   railPoint,
+  railTrafficHazards,
   requestRailPriority,
   TRAIN_LENGTH,
   trainDoors,
@@ -829,17 +830,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
       .filter((p) => p.crossing && p.s > 1 && p.s < p.len - 1)
       .map((p) => ({ x: p.x, z: p.z, r: 0.3 })),
   );
-  for (const t of g.rail.trains) {
-    const l = g.rail.lines[t.line];
-    if (!l) continue;
-    const p = railPoint(l, t.s);
-    if (p.y < -0.2 || p.y > 0.42) continue;
-    // Along the track itself: a tram in a curve is not a straight line.
-    for (let o = -TRAIN_LENGTH / 2; o <= TRAIN_LENGTH / 2; o += 3) {
-      const body = railPoint(l, t.s + o);
-      trafficHazards.push({ x: body.x, z: body.z, r: 1.4 });
-    }
-  }
+  trafficHazards.push(...railTrafficHazards(g.rail));
   stepTraffic(g.traffic, dt, trafficHazards, g.clock, g.priority);
   carCircles.length = 0;
   for (const c of g.traffic.cars) {

@@ -86,17 +86,48 @@ export interface TrafficHazard {
   x: number;
   z: number;
   r?: number;
+  /** Motion of a tram body point, used to yield before crossing its path. */
+  vx?: number;
+  vz?: number;
 }
 const AVOID_MARGIN = 0.6;
 const PATH_SAMPLE = 0.5;
 const REACTION_TIME = 1;
 const COMFORT_BRAKE = 2.5;
 
+/** Prediction and movement must enter precisely the same chosen turn and exit lane. */
+function enterTrafficEdge(t: Traffic, c: Car, before: Network["edges"][number], after: Network["edges"][number]) {
+  c.s -= before.len;
+  c.edge = after.id;
+  if (c.kind !== "car") return;
+  if (before.kind === "lane") {
+    c.turnStartLat = c.lat;
+    const exit = t.net.edges[t.net.nodes[after.to]?.out[0] ?? -1];
+    c.turnEndLat = Math.max(exit ? keepOutShift(exit, 0) : 0,
+      after.kind === "right" && exit ? (t.rightClearance[exit.id] ?? 0) : 0);
+  }
+  if (after.kind === "lane") c.lat = c.turnEndLat ?? c.lat;
+}
+
+/** The intended lateral motion, shared by the braking probe and actual lane movement. */
+function laneLateral(t: Traffic, c: Car, distance: number) {
+  const e = t.net.edges[c.edge];
+  if (!e || e.kind !== "lane") return c.lat;
+  const turn = t.net.edges[c.next]?.kind;
+  const clearance = c.kind === "bus" ? RIGHT_LANE_SHIFT : (t.rightClearance[e.id] ?? RIGHT_LANE_SHIFT);
+  const around = keepOutShift(e, c.s);
+  const kerbLane = turn === "right" && c.kind === "car" && e.len - c.s < RIGHT_LANE_AHEAD;
+  const target = Math.max(around, kerbLane ? clearance : e.len - c.s < SIGNAL_AHEAD ? 0 : c.lat);
+  const drift = distance * 0.25;
+  return Math.min(c.lat + Math.max(-drift, Math.min(drift, target - c.lat)), Math.max(clearance, around));
+}
+
 /** Look along the actual planned curve, including the next road, rather than a straight sightline.
  * The clearance is measured for the whole vehicle, not just its centre. */
 export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHazard[]): number {
   const horizon = Math.max(30, c.v * REACTION_TIME + (c.v * c.v) / (2 * COMFORT_BRAKE) + 10);
-  const nearby = hazards.filter((p) => Math.hypot(p.x - c.x, p.z - c.z) < horizon + 16);
+  const nearby = hazards.filter((p) => Math.hypot(p.x - c.x, p.z - c.z) <
+    horizon + 16 + Math.hypot(p.vx ?? 0, p.vz ?? 0) * 3);
   if (!nearby.length) return Infinity;
   const half = c.kind === "bus" ? 4.5 : c.kind === "bike" ? 0.5 : 1.6;
   const radius = c.kind === "bike" ? 0.45 : c.kind === "bus" ? 1.3 : 1.05;
@@ -113,23 +144,22 @@ export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHa
       const before = t.net.edges[probe.edge];
       const after = t.net.edges[next];
       if (!before || !after) return Infinity;
-      probe.s -= before.len;
-      probe.edge = after.id;
-      if (before.kind === "lane" && c.kind === "car") {
-        probe.turnStartLat = probe.lat;
-        const exit = t.net.edges[t.net.nodes[after.to]?.out[0] ?? -1];
-        probe.turnEndLat = after.kind === "right" && exit ? (t.rightClearance[exit.id] ?? 0) : 0;
-      }
-      if (after.kind === "lane" && c.kind === "car") probe.lat = probe.turnEndLat ?? probe.lat;
+      enterTrafficEdge(t, probe, before, after);
       routeIndex++;
       next = c.routePath.length
-        ? (c.routePath[routeIndex % c.routePath.length] ?? -1)
+        ? (c.routePath[(routeIndex + 1) % c.routePath.length] ?? -1)
         : (t.net.nodes[after.to]?.out[0] ?? -1);
     }
     const position = trafficPosition(t, probe);
+    const arrival = Math.min(3, distance / Math.max(2, c.v));
     for (const p of nearby) {
-      const dx = p.x - position.x,
-        dz = p.z - position.z;
+      // Check the tram's swept approach up to the time this driver reaches the point.
+      // A stationary body is still checked, so a car never merges through a stopped tram.
+      const vx = p.vx ?? 0, vz = p.vz ?? 0;
+      const time = vx || vz ? Math.max(0, Math.min(arrival,
+        ((position.x - p.x) * vx + (position.z - p.z) * vz) / (vx * vx + vz * vz))) : 0;
+      const dx = p.x + vx * time - position.x,
+        dz = p.z + vz * time - position.z;
       const along = dx * position.tx + dz * position.tz;
       const side = dx * -position.tz + dz * position.tx;
       const endGap = Math.max(0, Math.abs(along) - half);
@@ -152,22 +182,34 @@ export function trafficClearance(t: Traffic, c: Car, hazards: readonly TrafficHa
       return Math.max(0, distance - PATH_SAMPLE);
     }
     probe.s += PATH_SAMPLE;
+    probe.next = next;
+    probe.lat = laneLateral(t, probe, PATH_SAMPLE);
   }
   return Infinity;
 }
 
 /** Half a car plus room to spare beside the ramp wall. */
 const CAR_HALF_WIDTH = 1.45;
+const edgeKeepOut = new WeakMap<Network["edges"][number], ReturnType<typeof railKeepOut>>();
 /**
  * How far right of its lane a vehicle must keep to pass an open tram ramp or a transit-only
  * tram stop lane in the middle of the road.
  * Looks a little behind and well ahead so the whole body is clear before it arrives.
  */
 export function keepOutShift(e: Network["edges"][number], s: number): number {
+  let boxes = edgeKeepOut.get(e);
+  if (!boxes) {
+    const xs = e.pts.map((p) => p.x), zs = e.pts.map((p) => p.z);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    boxes = railKeepOut().filter((b) => b.maxX + 12 >= minX && b.minX - 12 <= maxX &&
+      b.maxZ + 12 >= minZ && b.minZ - 12 <= maxZ);
+    edgeKeepOut.set(e, boxes);
+  }
+  if (!boxes.length) return 0;
   let need = 0;
   for (const ahead of [-10, 0, 15, 30]) {
     const p = pointAt(e, Math.max(0, Math.min(e.len, s + ahead)), { x: 0, z: 0, tx: 0, tz: 1 });
-    for (const b of railKeepOut()) {
+    for (const b of boxes) {
       const alongX = b.maxX - b.minX > b.maxZ - b.minZ;
       const along = alongX ? p.x : p.z,
         across = alongX ? p.z : p.x;
@@ -707,18 +749,8 @@ export function stepTraffic(
           const l = locks[e.junction];
           if (l) l.n = Math.max(0, l.n - 1);
         }
-        c.s -= e.len;
+        enterTrafficEdge(t, c, e, nextEdge);
         c.waited = false;
-        c.edge = nextEdge.id;
-        if (c.kind === "car" && e.kind === "lane") {
-          c.turnStartLat = c.lat;
-          const exit = net.edges[net.nodes[nextEdge.to]?.out[0] ?? -1];
-          // Leave the crossing already clear of a tram ramp that opens just beyond it.
-          c.turnEndLat = Math.max(
-            exit ? keepOutShift(exit, 0) : 0,
-            nextEdge.kind === "right" && exit ? (t.rightClearance[exit.id] ?? 0) : 0,
-          );
-        }
         if (c.routePath.length) c.routeIndex = (c.routeIndex + 1) % c.routePath.length;
         c.next = -1;
       }
@@ -737,24 +769,12 @@ export function stepTraffic(
       const close = cur.kind !== "lane" || cur.len - c.s < SIGNAL_AHEAD;
       c.signal = close && turn === "left" ? -1 : close && turn === "right" ? 1 : 0;
       // a right turn is made from the kerb-side lane, where the corner has no bulge-out in the way
-      const kerbLane = turn === "right" && c.kind === "car" && cur.len - c.s < RIGHT_LANE_AHEAD;
-      const drift = 0.25 * c.v * dt;
-      const clearance =
-        c.kind === "bus" ? RIGHT_LANE_SHIFT : (t.rightClearance[cur.id] ?? RIGHT_LANE_SHIFT);
-      // An open tram ramp in the middle of the road outranks lane discipline.
-      const around = cur.kind === "lane" ? keepOutShift(cur, c.s) : 0;
       if (cur.kind === "lane") {
-        const target = Math.max(
-          around,
-          kerbLane ? clearance : cur.len - c.s < SIGNAL_AHEAD ? 0 : c.lat,
-        );
-        c.lat += Math.max(-drift, Math.min(drift, target - c.lat));
+        c.lat = laneLateral(t, c, advance);
       } else if (c.kind === "car") {
         const u = Math.max(0, Math.min(1, c.s / cur.len));
         c.lat = (c.turnStartLat ?? 0) * (1 - u) + (c.turnEndLat ?? 0) * u;
       } else c.lat = 0;
-      // Clamp on entering a painted road too: a turn may finish with a larger lateral offset.
-      if (cur.kind === "lane") c.lat = Math.min(c.lat, Math.max(clearance, around));
       pointAt(cur, c.s, tmp);
       // the driver's right is (-tz, tx)
       const position = trafficPosition(t, c);

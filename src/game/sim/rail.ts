@@ -570,6 +570,23 @@ export function railDirection(l: RailLine, s: number): number {
   const at = mod(s, l.length);
   return at >= a && at < b ? 0 : 1;
 }
+/** Sample the whole articulated body, including both cabs and surface parts of ramps. */
+export function railTrafficHazards(r: Rail): { x: number; z: number; r: number; vx: number; vz: number }[] {
+  const hazards: { x: number; z: number; r: number; vx: number; vz: number }[] = [];
+  for (const t of r.trains) {
+    const l = r.lines[t.line];
+    if (!l) continue;
+    const count = Math.ceil(TRAIN_LENGTH / 2);
+    for (let i = 0; i <= count; i++) {
+      const at = t.s - TRAIN_LENGTH / 2 + i * TRAIN_LENGTH / count;
+      const p = railPoint(l, at);
+      if (p.y < -2.5 || p.y > 0.42) continue;
+      const future = railPoint(l, at + t.v * 0.1);
+      hazards.push({ x: p.x, z: p.z, r: 1.4, vx: (future.x - p.x) * 10, vz: (future.z - p.z) * 10 });
+    }
+  }
+  return hazards;
+}
 function directionRun(l: RailLine, direction: number) {
   const a = l.directionEnds[0] ?? 0, b = l.directionEnds[1] ?? l.length / 2;
   return direction === 0 ? { start: a, length: b - a } : { start: b, length: l.length - b + a };

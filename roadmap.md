@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Improve car avoidance of trams during passing, turns and crossings — shared turn/merge prediction, approaching tram checks and complete ramp/body coverage tested; live driver stayed clear of stopped K tram
+- [x] Add six opposing trams on J/K without same-direction traffic — departure and loop recycling tested; live K fleet checked
+
 - [x] Add much denser sidewalk crowds and curbside parked cars — 224 walkers and 128 parked cars checked live; side-street parking keeps crossings and cycle/transit corridors clear; solid bodies and emergency removal tested
 
 - [x] Start K at its northwest loop heading toward Market Transit Center — departure, stop order and onward terminals tested; menu departure checked live
