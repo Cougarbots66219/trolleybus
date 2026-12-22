@@ -2,7 +2,7 @@
 
 - [x] Clear streetlights from elevated tram descents and keep their solid posts aligned — complete paired fixtures moved to roadside, solid median shafts tested; tram descent and bus impact checked live
 - [x] Narrow Broadway/Lexington reserves and low ramps to the under-track lane, retaining adjacent roads — 3.2-metre strips and continuous avenue connections tested; adjacent bus lane checked live
-- [ ] Correct the 15-second rule to apply to the same light, not the all-red changeover — awaiting exact versus minimum duration choice
+- [x] Correct the 15-second rule to apply to the same light, not the all-red changeover — minimum 15 seconds confirmed; 1.5-second safety changeover restored; scheduled greens, priority minimum red, yellow and pedestrian safety tested
 
 - [x] Recover missed tram stops by reversing and completing door service — refunds only the money deducted, removes the missed count, preserves other fines and forward stop order; tested and checked live
 

@@ -6,8 +6,10 @@ import { onRailRoute } from "./rail-plan";
 
 export const GREEN_TIME = 14;
 export const YELLOW_TIME = 3;
-/** Hold all vehicle movements red for 15 seconds before the next green. */
-export const CLEAR_TIME = 15;
+/** Brief safety clearance between conflicting movements, not the light's red duration. */
+export const CLEAR_TIME = 1.5;
+/** Every individual vehicle light must spend at least this long on red. */
+export const MIN_RED_TIME = 15;
 export const LEFT_TIME = 6;
 export const WALK_TIME = 26;
 export const VEHICLE_HALF = LEFT_TIME + CLEAR_TIME + GREEN_TIME + YELLOW_TIME + CLEAR_TIME;
@@ -40,7 +42,7 @@ interface PriorityEntry {
   extension: number;
   lastRequest: number;
   cooldown: number;
-  pending?: { at: number; target: number; yellowAt?: number; yellowTarget?: number };
+  pending?: { at: number; target: number; yellowAt?: number; yellowTarget?: number; holdAt?: number; holdTarget?: number };
 }
 export interface TransitPriority {
   entries: Map<string, PriorityEntry>;
@@ -72,6 +74,10 @@ export function stepTransitPriority(p: TransitPriority, clock: number) {
       // A vehicle that stays at the crossing must not win every phase: the cross street
       // and the walk get their full turn before the next early green.
       e.cooldown = clock + SIGNAL_CYCLE;
+    } else if (pending.holdAt !== undefined && pending.holdTarget !== undefined && clock >= pending.holdAt) {
+      // If this particular light has just turned red, stay in safe clearance
+      // rather than letting another green start and then abruptly cutting it off.
+      setPriorityPhase(p, e, clock, pending.holdTarget);
     }
   }
 }
@@ -126,11 +132,26 @@ export function requestTransitPriority(
       wait = minimum + YELLOW_TIME + CLEAR_TIME;
     } else wait = VEHICLE_HALF - phase; // finish yellow and all-red
   }
+  // Priority may shorten other phases, but never a requested light's own red.
+  // For a through light currently yellow, red has not started yet.
+  const redStart = target + duration + (protectedLeft ? 0 : YELLOW_TIME);
+  const yellowRemaining = !protectedLeft && t >= target + duration && t < redStart
+    ? redStart - t
+    : 0;
+  const redElapsed = yellowRemaining > 0
+    ? -yellowRemaining
+    : (t - redStart + SIGNAL_CYCLE) % SIGNAL_CYCLE;
+  const safeWait = wait;
+  wait = Math.max(wait, MIN_RED_TIME - redElapsed);
   e.pending = {
     at: clock + wait,
     target,
     ...(yellowAt === undefined ? {} : { yellowAt }),
     ...(yellowTarget === undefined ? {} : { yellowTarget }),
+    ...(wait > safeWait ? {
+      holdAt: clock + Math.max(0, safeWait - CLEAR_TIME),
+      holdTarget: (t >= VEHICLE_HALF ? VEHICLE_HALF : 0) + VEHICLE_HALF - CLEAR_TIME,
+    } : {}),
   };
   stepTransitPriority(p, clock);
 }

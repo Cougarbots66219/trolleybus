@@ -26,7 +26,7 @@ import {
 } from "@/game/sim/signals";
 
 describe("overhead signal fixtures", () => {
-  it("holds all vehicle lights red for 15 seconds before each scheduled green", () => {
+  it("holds the same individual light red for at least 15 seconds before each scheduled green", () => {
     const [a, st] = NAMED_AVENUES.flatMap((a) => NAMED_STREETS.map((st) => [a, st] as const)).find(
       ([a, st]) => protectedAt(a.c, st.c),
     )!;
@@ -35,11 +35,9 @@ describe("overhead signal fixtures", () => {
       for (const left of [true, false]) {
         const greenAt = (axis ? 0 : VEHICLE_HALF) + (left ? 0 : SIGNAL_WINDOWS.green[0]);
         for (let before = 15; before > 0; before -= 0.25)
-          for (const direction of [true, false])
-            for (const turn of [true, false])
-              expect(
-                movementState(SIGNAL_CYCLE + greenAt - before - offset, a.c, st.c, direction, turn),
-              ).toBe(RED);
+          expect(
+            movementState(SIGNAL_CYCLE + greenAt - before - offset, a.c, st.c, axis, left),
+          ).toBe(RED);
         expect(movementState(SIGNAL_CYCLE + greenAt - offset, a.c, st.c, axis, left)).toBe(GREEN);
       }
   });
