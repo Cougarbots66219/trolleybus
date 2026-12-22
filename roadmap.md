@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Remove invisible legacy lamp collision posts on the bus — overhead glow points no longer create ground hitboxes; clear passage in original/mirrored districts and visible signal-post collision tested and checked live
+
 - [x] Clear streetlights from elevated tram descents and keep their solid posts aligned — complete paired fixtures moved to roadside, solid median shafts tested; tram descent and bus impact checked live
 - [x] Narrow Broadway/Lexington reserves and low ramps to the under-track lane, retaining adjacent roads — 3.2-metre strips and continuous avenue connections tested; adjacent bus lane checked live
 - [x] Correct the 15-second rule to apply to the same light, not the all-red changeover — minimum 15 seconds confirmed; 1.5-second safety changeover restored; scheduled greens, priority minimum red, yellow and pedestrian safety tested

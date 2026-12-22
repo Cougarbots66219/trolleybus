@@ -1,5 +1,4 @@
-import { AVENUES, STREETS, LAMPS, overlapsTerminal, type RoadSpec, type Box } from "./world";
-import { railLampMoves } from "./rail";
+import { AVENUES, STREETS, type RoadSpec, type Box } from "./world";
 
 /** Shared by the overhead signals and their street-name blades; posts stay behind the kerb. */
 // Keep the bottom of both through and left-turn housings above the wire span cables.
@@ -29,7 +28,6 @@ export function signalPolePosition(avenue: RoadSpec, street: RoadSpec, heading: 
 }
 
 /** Only the ground posts collide, never the elevated lamps or arms over an open lane. */
-export const STREETLIGHT_POST_HALF_WIDTH = 0.16;
 export const SIGNAL_POST_HALF_WIDTH = 0.07;
 const POST_CELL = 64;
 let postCells: Map<string, Box[]> | null = null;
@@ -47,15 +45,9 @@ export function nearbyLightPosts(x: number, z: number): readonly Box[] {
       cell.push(b);
       postCells!.set(key, cell);
     };
-    for (const p of LAMPS) {
-      const move = railLampMoves().find((m) => m.x === p.x && m.z === p.z);
-      const b = postBox(p.x + (move?.dx ?? 0), p.z + (move?.dz ?? 0), STREETLIGHT_POST_HALF_WIDTH);
-      if (!overlapsTerminal(b)) add(b);
-      if (p.y > 8) {
-        const road = AVENUES.find((a) => Math.abs(a.c - p.x) < 3);
-        if (road) add(postBox(road.c + (move?.dx ?? 0), p.z + (move?.dz ?? 0), STREETLIGHT_POST_HALF_WIDTH));
-      }
-    }
+    // LAMPS contains legacy light-head/glow points, not ground shafts in the current
+    // joined city model. Giving them (or an inferred median) a post creates invisible walls.
+    // Only the ground posts actually drawn by StopLights are solid here.
     for (const a of AVENUES) for (const s of STREETS) for (let h = 0; h < 4; h++) {
       const p = signalPolePosition(a, s, h);
       add(postBox(p.x, p.z, SIGNAL_POST_HALF_WIDTH));

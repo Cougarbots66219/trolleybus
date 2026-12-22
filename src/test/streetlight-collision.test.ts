@@ -1,45 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { createGame } from "@/game/sim/game";
 import { createBus, stepBus } from "@/game/sim/bus";
-import { AVENUES, STREETS, tileX } from "@/game/sim/world";
+import { AVENUES, STREETS, LAMPS, tileX } from "@/game/sim/world";
 import { nearbyLightPosts, signalPolePosition } from "@/game/sim/signal-fixtures";
-import { createRail, railLampMoves, railPoint } from "@/game/sim/rail";
+import { railLampMoves } from "@/game/sim/rail";
 
 describe("solid streetlights", () => {
-  it("makes the shared median shaft solid, not just its two lamp-head positions", () => {
+  it.each([0, -1])("does not block the bus with an invisible legacy median shaft in column %s", (column) => {
     const net = createGame().net;
-    const bus = createBus(-45.4, 35.57 - 11, 0);
+    const bus = createBus(tileX(column, -45.4), 35.57 - 11, 0);
     for (let i = 0; i < 300; i++)
       stepBus(bus, net, { throttle: 1, brake: 0, steer: 0, handbrake: false }, 1 / 30);
-    expect(bus.z).toBeLessThan(35.57 - 9.8);
-    expect(Math.abs(bus.v)).toBeLessThan(0.5);
+    expect(bus.z).toBeGreaterThan(45);
+    expect(bus.v).toBeGreaterThan(1);
   });
-  it("clears lamps from both elevated descents and moves their solid posts with them", () => {
+  it("does not create invisible posts at relocated legacy lamp-head points", () => {
     const moves = railLampMoves();
     expect(moves.length).toBeGreaterThan(0);
-    const l = createRail().lines[0]!;
     for (const m of moves) {
       const x = m.x + m.dx, z = m.z + m.dz;
-      expect(nearbyLightPosts(x, z).some((b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ)).toBe(true);
-      for (const e of l.elevated) for (let s = e.a - 20; s <= e.b + 20; s += 2) {
-        const p = railPoint(l, s);
-        if (p.y < 9) expect(Math.hypot(p.x - x, p.z - z)).toBeGreaterThan(2.5);
-      }
+      expect(nearbyLightPosts(x, z).some((b) =>
+        Math.abs((b.minX + b.maxX) / 2 - x) < 0.001 &&
+        Math.abs((b.minZ + b.maxZ) / 2 - z) < 0.001,
+      )).toBe(false);
     }
-    expect(new Set(moves.map((m) => Math.round(m.x / 100))).size).toBeGreaterThan(1);
   });
-  it.each([0, -1])("stops the bus at a streetlight in mirrored column %s", (column) => {
-    const x = tileX(column, -56.26), z = 35.57;
-    const bus = createBus(x, z - 11, 0);
-    const net = createGame().net;
-    let closest = -11;
-    for (let i = 0; i < 300; i++) {
-      stepBus(bus, net, { throttle: 1, brake: 0, steer: 0, handbrake: false }, 1 / 30);
-      closest = Math.max(closest, bus.z - z);
-    }
-    expect(closest).toBeGreaterThan(-10.5);
-    expect(closest).toBeLessThan(-9.8);
-    expect(Math.abs(bus.v)).toBeLessThan(0.5);
+
+  it("does not treat original overhead lamp-head points as ground posts", () => {
+    const lamps = LAMPS.filter((p) => Math.abs(p.x) < 221 && Math.abs(p.z) < 135);
+    expect(lamps.length).toBeGreaterThan(20);
+    for (const p of lamps)
+      expect(nearbyLightPosts(p.x, p.z).some((b) =>
+        Math.abs((b.minX + b.maxX) / 2 - p.x) < 0.001 &&
+        Math.abs((b.minZ + b.maxZ) / 2 - p.z) < 0.001,
+      )).toBe(false);
   });
 
   it("stops the bus at the same post used by an overhead signal", () => {
