@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Start K at its northwest loop heading toward Market Transit Center — departure, stop order and onward terminals tested; menu departure checked live
+- [x] Move K’s Columbus Av & 16th St platforms to 15th St in both directions — platform positions and names tested and checked live
+
 - [x] Remove invisible legacy lamp collision posts on the bus — overhead glow points no longer create ground hitboxes; clear passage in original/mirrored districts and visible signal-post collision tested and checked live
 
 - [x] Clear streetlights from elevated tram descents and keep their solid posts aligned — complete paired fixtures moved to roadside, solid median shafts tested; tram descent and bus impact checked live

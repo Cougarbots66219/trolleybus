@@ -97,10 +97,37 @@ describe("mixed rail service", () => {
     }
     driveTrain(r, 1);
     const t = r.trains[r.player!]!;
-    expect(k.stations.find((s) => s.s === t.s)?.name).toBe("Market Transit Center");
+    expect(railDestination(k, t)).toBe("Market Transit Center");
+    t.next = k.stations.findIndex((s) => s.name === "Market Transit Center" && s.terminal) + 1;
     expect(railDestination(k, t)).toBe("Chambers Transit Center");
     t.next = k.stations.findIndex((s) => s.name === "Chambers Transit Center" && s.terminal) + 1;
     expect(railDestination(k, t)).toBe("Market Transit Center");
+  });
+  it("starts K at its northwest loop and follows the stops toward Market", () => {
+    const r = createRail(), k = r.lines[1]!;
+    const initial = r.trains.find((t) => t.line === 1)!;
+    driveTrain(r, 1);
+    const t = r.trains[r.player!]!, p = railPoint(k, t.s);
+    expect(initial.s).toBe(t.s);
+    expect(p.z).toBeCloseTo(NAMED_STREETS.find((s) => s.name === "Canal St")!.c - RAIL_OFFSET);
+    expect(p.x).toBeLessThan(NAMED_AVENUES.find((s) => s.name === "Lexington Av")!.c);
+    expect(p.x).toBeGreaterThan(NAMED_AVENUES.find((s) => s.name === "Broadway")!.c);
+    expect(Math.sin(p.heading)).toBeCloseTo(-1);
+    expect(k.stations[t.next]!.name).toBe("Broadway & Houston St");
+    expect(railDestination(k, t)).toBe("Market Transit Center");
+    const market = k.stations.findIndex((s) => s.name === "Market Transit Center" && s.terminal);
+    expect(t.goal).toBe((market - t.next + k.stations.length) % k.stations.length + 1);
+  });
+  it("moves both Columbus platforms from 16th to 15th Street", () => {
+    const k = createRail().lines[1]!;
+    expect(k.stations.filter((s) => s.name === "Columbus Av & 16th St")).toHaveLength(0);
+    const stops = k.stations.filter((s) => s.name === "Columbus Av & 15th St");
+    expect(stops).toHaveLength(2);
+    for (const st of stops) {
+      expect(railPoint(k, st.s).z).toBeCloseTo(NAMED_STREETS.find((s) => s.name === "15th St")!.c);
+      expect(st.underground).toBe(true);
+    }
+    expect(new Set(stops.map((st) => Math.sign(Math.cos(railPoint(k, st.s).heading))))).toEqual(new Set([-1, 1]));
   });
   it("never lets a street cross an open ramp, and only cuts the street where the ramp is open", () => {
     const r = createRail();

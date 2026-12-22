@@ -486,6 +486,8 @@ export function createRail(): Rail {
       name?: string,
     ) => {
       const half = RAIL_STATION_HALF_LENGTH;
+      if (line.id === "K" && !name && crossStreets(x, z, true) === "Columbus Av & 16th St")
+        z = S("15th St");
       const on = trackS(line, x, z, heading);
       const s = fixed
         ? on
@@ -544,10 +546,16 @@ export function createRail(): Rail {
   });
   const trains = lines.flatMap((l, line) => {
     const far = l.stations.findIndex((s) => s.terminal);
-    const start = l.id === "K" ? l.stations.findIndex((s) => s.name === "Market Transit Center" && s.terminal) : 0;
+    const start = startingStation(l);
     return [newTrain(l, line, start, Infinity), newTrain(l, line, far + 1, Infinity)];
   });
   return { lines, trains, player: null };
+}
+/** K departs from its northwest loop toward Market; J keeps its existing departure. */
+function startingStation(l: RailLine) {
+  if (l.id !== "K") return 0;
+  return l.stations.reduce((best, st, i) =>
+    railPoint(l, st.s).z < railPoint(l, l.stations[best]?.s ?? 0).z ? i : best, 0);
 }
 /** Stops from `from` up to and including the next turning-loop stop. */
 function stopsToTerminal(l: RailLine, from: number) {
@@ -900,7 +908,7 @@ export function driveTrain(r: Rail, line: number) {
     const old = r.trains[r.player];
     if (old) old.goal = Infinity;
   }
-  const start = l.id === "K" ? l.stations.findIndex((s) => s.name === "Market Transit Center" && s.terminal) : 0;
+  const start = startingStation(l);
   r.trains[index] = newTrain(l, line, start, stopsToTerminal(l, mod(start + 1, l.stations.length)));
   r.player = index;
 }
