@@ -45,6 +45,8 @@ export interface RailLine {
   /** Length of the whole circuit. */
   length: number;
   pieces: Piece[];
+  /** Turning-loop midpoints separate the two directions, not the trip terminals. */
+  directionEnds: number[];
   tunnels: Tunnel[];
   /** Raised continuous track intervals, wrapping through the circuit origin when needed. */
   elevated: { a: number; b: number; height: number; ramp: number }[];
@@ -458,6 +460,7 @@ export function createRail(): Rail {
       tunnels: plan.tunnels,
       elevated: [],
       stations: [],
+      directionEnds: [],
     };
     if (plan.elevated) {
       const a = trackS(line, A("Broadway") - o, S("Liberty St"), 0),
@@ -538,18 +541,65 @@ export function createRail(): Rail {
         );
       }
     }
-    for (const [x = 0, z = 0, h = 0] of plan.loops) place(x, z, h, plan.terminalLoops);
+    for (const [x = 0, z = 0, h = 0] of plan.loops) {
+      const p = place(x, z, h, plan.terminalLoops);
+      line.directionEnds.push(mod(trackS(line, p.x, p.z, h), line.length));
+    }
+    line.directionEnds.sort((a, b) => a - b);
     line.stations.sort((a, b) => a.s - b.s);
     // Platforms start with a few people; terminals are where the crowds gather.
     line.stations.forEach((st, i) => (st.waiting = (st.terminal ? 5 : 1) + ((i * 5) % 6)));
     return line;
   });
   const trains = lines.flatMap((l, line) => {
-    const far = l.stations.findIndex((s) => s.terminal);
     const start = startingStation(l);
-    return [newTrain(l, line, start, Infinity), newTrain(l, line, far + 1, Infinity)];
+    const lead = newTrain(l, line, start, Infinity);
+    const opposite = 1 - railDirection(l, lead.s);
+    return [lead, ...Array.from({ length: OPPOSITE_TRAMS }, (_, i) => {
+      const t = newTrain(l, line, start, Infinity);
+      placeOppositeTrain(l, t, opposite, i);
+      return t;
+    })];
   });
   return { lines, trains, player: null };
+}
+/** Six spaced services instead of the former single opposing tram. */
+export const OPPOSITE_TRAMS = 6;
+export function railDirection(l: RailLine, s: number): number {
+  const a = l.directionEnds[0] ?? 0, b = l.directionEnds[1] ?? l.length / 2;
+  const at = mod(s, l.length);
+  return at >= a && at < b ? 0 : 1;
+}
+function directionRun(l: RailLine, direction: number) {
+  const a = l.directionEnds[0] ?? 0, b = l.directionEnds[1] ?? l.length / 2;
+  return direction === 0 ? { start: a, length: b - a } : { start: b, length: l.length - b + a };
+}
+function placeOppositeTrain(l: RailLine, t: Train, direction: number, slot: number) {
+  const run = directionRun(l, direction);
+  const s = mod(run.start + (slot + 0.5) * run.length / OPPOSITE_TRAMS, l.length);
+  const next = l.stations.findIndex((st) => st.s > s);
+  Object.assign(t, newTrain(l, t.line, 0, Infinity), { s, next: next < 0 ? 0 : next });
+}
+/** Recycle before the loop brings a service onto the player's side of the line. */
+function keepOppositeTrams(r: Rail) {
+  const player = r.trains[r.player ?? -1], l = player && r.lines[player.line];
+  if (!player || !l) return;
+  const opposite = 1 - railDirection(l, player.s), run = directionRun(l, opposite);
+  for (let i = 0; i < r.trains.length; i++) {
+    const t = r.trains[i];
+    if (!t || i === r.player || t.line !== player.line) continue;
+    if (railDirection(l, t.s) === opposite &&
+      mod(t.s - run.start, l.length) < run.length - TRAIN_LENGTH - 10) continue;
+    // Pick the most separated slot, including trams already placed this frame.
+    let slot = 0, best = -1;
+    for (let k = 0; k < OPPOSITE_TRAMS; k++) {
+      const s = mod(run.start + (k + 0.5) * run.length / OPPOSITE_TRAMS, l.length);
+      const clearance = Math.min(...r.trains.filter((other, j) =>
+        j !== i && other.line === t.line).map((other) => Math.abs(wrap(other.s - s, l.length))));
+      if (clearance > best) { best = clearance; slot = k; }
+    }
+    placeOppositeTrain(l, t, opposite, slot);
+  }
 }
 /** K departs from its northwest loop toward Market; J keeps its existing departure. */
 function startingStation(l: RailLine) {
@@ -911,6 +961,7 @@ export function driveTrain(r: Rail, line: number) {
   const start = startingStation(l);
   r.trains[index] = newTrain(l, line, start, stopsToTerminal(l, mod(start + 1, l.stations.length)));
   r.player = index;
+  keepOppositeTrams(r);
 }
 /** After a finished trip the same tram carries on round the loop to the other end. */
 export function continueTrain(r: Rail) {
@@ -924,6 +975,7 @@ export function continueTrain(r: Rail) {
   t.missedStops = [];
   t.recovering = null;
   t.goal = stopsToTerminal(l, t.next);
+  keepOppositeTrams(r);
 }
 /** In reverse, guide the player back to the nearest unresolved stop behind them. */
 export function trainStop(l: RailLine, t: Train): RailStop | undefined {
@@ -1134,4 +1186,5 @@ export function stepRail(
       openDoors(t, st);
     }
   }
+  keepOppositeTrams(r);
 }
