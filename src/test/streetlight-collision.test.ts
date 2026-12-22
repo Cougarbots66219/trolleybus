@@ -3,8 +3,31 @@ import { createGame } from "@/game/sim/game";
 import { createBus, stepBus } from "@/game/sim/bus";
 import { AVENUES, STREETS, tileX } from "@/game/sim/world";
 import { nearbyLightPosts, signalPolePosition } from "@/game/sim/signal-fixtures";
+import { createRail, railLampMoves, railPoint } from "@/game/sim/rail";
 
 describe("solid streetlights", () => {
+  it("makes the shared median shaft solid, not just its two lamp-head positions", () => {
+    const net = createGame().net;
+    const bus = createBus(-45.4, 35.57 - 11, 0);
+    for (let i = 0; i < 300; i++)
+      stepBus(bus, net, { throttle: 1, brake: 0, steer: 0, handbrake: false }, 1 / 30);
+    expect(bus.z).toBeLessThan(35.57 - 9.8);
+    expect(Math.abs(bus.v)).toBeLessThan(0.5);
+  });
+  it("clears lamps from both elevated descents and moves their solid posts with them", () => {
+    const moves = railLampMoves();
+    expect(moves.length).toBeGreaterThan(0);
+    const l = createRail().lines[0]!;
+    for (const m of moves) {
+      const x = m.x + m.dx, z = m.z + m.dz;
+      expect(nearbyLightPosts(x, z).some((b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ)).toBe(true);
+      for (const e of l.elevated) for (let s = e.a - 20; s <= e.b + 20; s += 2) {
+        const p = railPoint(l, s);
+        if (p.y < 9) expect(Math.hypot(p.x - x, p.z - z)).toBeGreaterThan(2.5);
+      }
+    }
+    expect(new Set(moves.map((m) => Math.round(m.x / 100))).size).toBeGreaterThan(1);
+  });
   it.each([0, -1])("stops the bus at a streetlight in mirrored column %s", (column) => {
     const x = tileX(column, -56.26), z = 35.57;
     const bus = createBus(x, z - 11, 0);

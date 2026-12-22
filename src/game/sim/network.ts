@@ -138,7 +138,9 @@ export function buildNetwork(
   const inside = (i: number, j: number) => i >= 0 && i < nA && j >= 0 && j < nS;
   const joined = (i: number, j: number, i2: number, j2: number) =>
     inside(i, j) && inside(i2, j2) &&
-    roadConnectionOpen(avenues[i]!.c, streets[j]!.c, avenues[i2]!.c, streets[j2]!.c) &&
+    // The reserves occupy one lane only. Keep parallel avenue connections;
+    // traffic's lane offset steers clear of the strip, while cross-street through links stay closed.
+    (i === i2 || roadConnectionOpen(avenues[i]!.c, streets[j]!.c, avenues[i2]!.c, streets[j2]!.c)) &&
     (!linked || linked(i, j, i2, j2));
 
   for (let i = 0; i < nA; i++) {

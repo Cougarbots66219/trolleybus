@@ -8,7 +8,7 @@ import cityModel from "@/assets/models/city.glb.asset.json";
 import { TILES_X, TILES_Z, TILE_H, TILE_W, TERMINAL_SITES } from "../sim/world";
 import { getGame, setUi, useUi } from "../store";
 import { terminalAccessAreas } from "../sim/terminal";
-import { railPortals, railTunnelBoxes } from "../sim/rail";
+import { railPortals, railTunnelBoxes, railLampMoves } from "../sim/rail";
 import { ROAD_CLOSURES } from "../sim/road-closures";
 import { viewRange } from "../view";
 import { isOriginalCityPaint } from "./cityVisibility";
@@ -17,6 +17,12 @@ useGLTF.preload(cityModel.url);
 
 /** The color and shadow passes cut out the same redeveloped block. */
 function cutTerminal(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]) {
+  // Joined city props cannot be moved as separate objects: move their lamp vertices in world space.
+  shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nvec3 lampWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n" +
+    railLampMoves().map((m, i) =>
+      `${i ? "else " : ""}if (distance(lampWorld.xz, vec2(${m.x.toFixed(3)}, ${m.z.toFixed(3)})) < 4.5 && lampWorld.y > 0.0 && lampWorld.y < ${(m.y + 1).toFixed(3)}) transformed += vec3(${m.dx.toFixed(3)} / modelMatrix[0][0], 0.0, ${m.dz.toFixed(3)} / modelMatrix[2][2]);`
+    ).join("\n"));
   shader.vertexShader = "varying vec3 vTerminalWorld;\n" + shader.vertexShader;
   shader.vertexShader = shader.vertexShader.replace(
     "#include <project_vertex>",
@@ -74,7 +80,7 @@ function makeTile(source: THREE.Object3D, ix: number, iz: number, aniso: number)
       c.clippingPlanes = planes;
       // Clear this one redeveloped block in world space, including joined model meshes.
       c.onBeforeCompile = cutTerminal;
-      c.customProgramCacheKey = () => "terminal-rail-clearing-v7";
+      c.customProgramCacheKey = () => "terminal-rail-clearing-v8-lamps";
       const std = c as THREE.MeshStandardMaterial;
       for (const tex of [std.map, std.normalMap, std.roughnessMap]) if (tex) tex.anisotropy = aniso;
       cache.set(m, c);
@@ -105,7 +111,7 @@ function makeTile(source: THREE.Object3D, ix: number, iz: number, aniso: number)
       clippingPlanes: planes,
     });
     depth.onBeforeCompile = cutTerminal;
-    depth.customProgramCacheKey = () => "terminal-clearing-depth-v3";
+    depth.customProgramCacheKey = () => "terminal-clearing-depth-v4-lamps";
     mesh.customDepthMaterial = depth;
     mesh.castShadow = true;
     mesh.receiveShadow = true;

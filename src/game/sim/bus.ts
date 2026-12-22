@@ -487,6 +487,9 @@ function collide(b: Bus, extra: readonly { x: number; z: number; r: number }[]) 
       const nz = Math.max(o.minZ, Math.min(o.maxZ, cz));
       let dx = cx - nx;
       let dz = cz - nz;
+      // A rounding speck must not gradually deflect a head-on impact around a thin post.
+      if (Math.abs(dx) < 1e-9) dx = 0;
+      if (Math.abs(dz) < 1e-9) dz = 0;
       let d = Math.hypot(dx, dz);
       if (d >= CIRCLE_R) continue;
       if (d < 1e-4) {

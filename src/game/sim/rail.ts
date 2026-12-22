@@ -3,7 +3,8 @@
 // back beside the outbound track and round another block at the near end.
 import type { BusInput } from "./bus";
 import { FARE } from "./fares";
-import { AVENUES, SECOND_TERMINAL_SITE, STREETS, TERMINAL_SITE, type Box } from "./world";
+import { AVENUES, LAMPS, SECOND_TERMINAL_SITE, STREETS, TERMINAL_SITE, type Box } from "./world";
+import { ROAD_CLOSURES } from "./road-closures";
 import { crossStreets } from "./streets";
 import { railCorners, railRoad } from "./rail-plan";
 import { lightAhead, RED, requestTransitPriority, type TransitPriority } from "./signals";
@@ -757,7 +758,7 @@ export function railElevatedApproaches(): Box[] {
         ].map(([a = 0, b = 0]) => {
           const start = railPoint(l, a),
             end = railPoint(l, b),
-            w = 3.2;
+            w = 1.6;
           return {
             minX: Math.min(start.x, end.x) - (Math.abs(Math.cos(start.heading)) > 0.5 ? w : 0),
             maxX: Math.max(start.x, end.x) + (Math.abs(Math.cos(start.heading)) > 0.5 ? w : 0),
@@ -810,9 +811,34 @@ let keepOut: Box[] | null = null;
 export function railKeepOut(): Box[] {
   if (!keepOut) {
     const lines = createRail().lines;
-    keepOut = [...railPortals(lines), ...railTransitLanes(lines), ...railElevatedApproaches()];
+    keepOut = [...railPortals(lines), ...railTransitLanes(lines), ...railElevatedApproaches(), ...ROAD_CLOSURES];
   }
   return keepOut;
+}
+let lampMoves: { x: number; z: number; y: number; dx: number; dz: number }[] | null = null;
+/** Relocate streetlights out of the tram's swept envelope on both viaduct ramps. */
+export function railLampMoves() {
+  if (lampMoves) return lampMoves;
+  const samples = createRail().lines.flatMap((l) => l.elevated.flatMap((e) => {
+    const out = [];
+    for (let s = e.a - 20; s <= e.b + 20; s += 2) {
+      const p = railPoint(l, s);
+      if (p.y >= 0 && p.y < 9) out.push(p);
+    }
+    return out;
+  }));
+  lampMoves = LAMPS.flatMap((lamp) => {
+    const p = samples.find((p) => Math.hypot(p.x - lamp.x, p.z - lamp.z) < 4.5 && p.y < lamp.y + 0.3);
+    if (!p) return [];
+    const alongZ = Math.abs(Math.cos(p.heading)) > 0.9;
+    const road = (alongZ ? AVENUES : STREETS).find((r) => Math.abs(r.c - (alongZ ? lamp.x : lamp.z)) < r.w / 2);
+    if (!road) return [];
+    const side = (alongZ ? p.x : p.z) >= road.c ? 1 : -1;
+    // The two heads share a median shaft: translate the whole fixture, not each head separately.
+    const shift = side * (road.w / 2 + 4);
+    return [{ ...lamp, dx: alongZ ? shift : 0, dz: alongZ ? 0 : shift }];
+  });
+  return lampMoves;
 }
 /** Standing and seated room in the five-section tram. */
 export const TRAM_CAPACITY = 150;

@@ -17,7 +17,7 @@ export function cutRailTrenches(shader: THREE.WebGLProgramParametersWithUniforms
       [...railPortals(getGame().rail.lines), ...ROAD_CLOSURES]
         .map(
           (b) =>
-            `if(vRailSurface.x>${b.minX} && vRailSurface.x<${b.maxX} && vRailSurface.z>${b.minZ} && vRailSurface.z<${b.maxZ}) discard;`,
+            `if(vRailSurface.x>${b.minX.toFixed(3)} && vRailSurface.x<${b.maxX.toFixed(3)} && vRailSurface.z>${b.minZ.toFixed(3)} && vRailSurface.z<${b.maxZ.toFixed(3)}) discard;`,
         )
         .join("\n"),
   );

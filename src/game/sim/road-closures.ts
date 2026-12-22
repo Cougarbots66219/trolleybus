@@ -6,13 +6,13 @@ const liberty = NAMED_STREETS.find((r) => r.name === "Liberty St")!;
 function railReserve(avenue: string): Box {
   const road = NAMED_AVENUES.find((r) => r.name === avenue)!;
   return {
-    minX: road.c - road.w / 2,
-    maxX: road.c + road.w / 2,
+    minX: road.c + (avenue === "Broadway" ? -1.85 : 1.85) - 1.6,
+    maxX: road.c + (avenue === "Broadway" ? -1.85 : 1.85) + 1.6,
     minZ: liberty.c - liberty.w / 2,
     maxZ: eighteenth.c + eighteenth.w / 2,
   };
 }
-/** Matching railway-only ground: neither Liberty nor 18th can cross either avenue. */
+/** Only the 3.2-metre strip directly below each track is reserved; outer road lanes stay open. */
 export const BROADWAY_RAIL_RESERVE = railReserve("Broadway");
 export const LEXINGTON_RAIL_RESERVE = railReserve("Lexington Av");
 export const ROAD_CLOSURES: readonly Box[] = [BROADWAY_RAIL_RESERVE, LEXINGTON_RAIL_RESERVE];

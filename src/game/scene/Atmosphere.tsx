@@ -5,6 +5,7 @@ import * as THREE from "three";
 
 import { ORIGIN_AHEAD } from "../sim/bus";
 import { LAMPS } from "../sim/world";
+import { railLampMoves } from "../sim/rail";
 import { type TimeOfDay, type Weather, getGame, useUi } from "../store";
 import { viewRange } from "../view";
 
@@ -102,7 +103,10 @@ export function Atmosphere() {
     g.setAttribute(
       "position",
       new THREE.Float32BufferAttribute(
-        LAMPS.flatMap((l) => [l.x, l.y - 0.1, l.z]),
+        LAMPS.flatMap((l) => {
+          const move = railLampMoves().find((m) => m.x === l.x && m.z === l.z);
+          return [l.x + (move?.dx ?? 0), l.y - 0.1, l.z + (move?.dz ?? 0)];
+        }),
         3,
       ),
     );
