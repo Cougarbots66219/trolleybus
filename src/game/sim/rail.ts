@@ -402,8 +402,8 @@ export function createRail(): Rail {
         { from: [A("Columbus Av"), S("Chambers St")], to: [A("Bowery"), S("Chambers St")] },
         { from: [A("Lenox Av"), S("Bleecker St")], to: [A("Delancey Av"), S("Bleecker St")] },
       ],
-      // Market's surface platforms are staggered and its terminal stands beyond the bus driveways.
-      // Chambers has facing underground platforms in both directions.
+      // Market's surface platforms stand outside the hall: its terminal to the east and its return
+      // platform one block west, leaving both bus driveways clear. Chambers has underground platforms.
       named: [
         { x: A("Lexington Av") + o, z: S("Houston St") - 74, h: Math.PI, name: "Lexington Av & Houston St", terminal: false },
         { x: A("Broadway") - o, z: S("Houston St") + 74, h: 0, name: "Broadway & Houston St", terminal: false },
@@ -424,7 +424,7 @@ export function createRail(): Rail {
           terminal: true,
         },
         {
-          x: (SECOND_TERMINAL_SITE.minX + SECOND_TERMINAL_SITE.maxX) / 2,
+          x: (A("14th Av") + A("Park Av")) / 2,
           z: S("Market St") - o,
           h: -Math.PI / 2,
           name: "Market Transit Center",

@@ -1,5 +1,6 @@
 # Roadmap
 
+- [x] Move Market Transit Center's westbound tram platform one block west — platform and transit-only lane clear both bus driveways; path clearance tested and live station checked
 - [x] Improve car avoidance of trams during passing, turns and crossings — shared turn/merge prediction, approaching tram checks and complete ramp/body coverage tested; live driver stayed clear of stopped K tram
 - [x] Add six opposing trams on J/K without same-direction traffic — departure and loop recycling tested; live K fleet checked
 

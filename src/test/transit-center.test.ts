@@ -18,6 +18,7 @@ import { HALF_WIDTH } from "@/game/sim/bus";
 import { TERMINAL_CEILING, terminalAccessAreas } from "@/game/sim/terminal";
 import { WIRE_HEIGHT } from "@/game/sim/bus";
 import { isBusLane } from "@/game/sim/buslanes";
+import { railTransitLanes } from "@/game/sim/rail";
 
 describe("off-street terminal", () => {
   it("provides exactly two centers with a wired bay for every line", () => {
@@ -262,6 +263,18 @@ describe("transit center calls", () => {
     }
     // left in across the street, two lefts round the back of the hall, left out onto the same lane
     expect(kinds).toEqual(["left", "left", "left", "left"]);
+  });
+  it("keeps Market's bus entry and exit clear of every tram-only platform lane", () => {
+    const g = createGame();
+    const market = g.terminals.find((t) => t.name === "Market Transit Center")!;
+    const approaches = terminalAccessAreas(market, g.net);
+    expect(approaches.length).toBeGreaterThanOrEqual(2);
+    for (const approach of approaches)
+      for (const lane of railTransitLanes(g.rail.lines))
+        expect(
+          approach.minX < lane.maxX && approach.maxX > lane.minX &&
+            approach.minZ < lane.maxZ && approach.maxZ > lane.minZ,
+        ).toBe(false);
   });
   it("has lines 1 and 22 serve Market outbound and return, with connected guidance and boarding", () => {
     for (const index of [0, 2])

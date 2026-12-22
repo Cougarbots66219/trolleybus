@@ -26,6 +26,7 @@ import {
   TRAM_SECTION_SPANS,
   TRAM_BODY_LIFT,
   RAIL_STREET_PLATFORM,
+  RAIL_TRANSIT_LANE_RUN,
   RAIL_SURFACE,
   stepRail,
   trainDoors,
@@ -86,13 +87,22 @@ describe("mixed rail service", () => {
       for (const stop of stops) {
         const p = railPoint(k, stop.s);
         expect(stop.underground).toBe(name === "Chambers Transit Center");
-        expect(Math.hypot(p.x - (site.minX + site.maxX) / 2, p.z - site.maxZ)).toBeLessThan(90);
+        if (name === "Chambers Transit Center")
+          expect(Math.hypot(p.x - (site.minX + site.maxX) / 2, p.z - site.maxZ)).toBeLessThan(90);
+        else expect(Math.abs(p.z - site.maxZ)).toBeLessThan(20);
       }
       const terminalStop = stops.find((s) => s.terminal)!;
       if (!terminalStop.underground) {
-        // Market's surface terminal platform is beyond the hall, not across its bus driveways.
+        // Both Market platforms and their transit-only approaches are outside the bus driveways.
+        const half = RAIL_STREET_PLATFORM / 2 + RAIL_TRANSIT_LANE_RUN;
         const terminal = railPoint(k, terminalStop.s);
-        expect(terminal.x - RAIL_STREET_PLATFORM / 2).toBeGreaterThan(site.maxX);
+        expect(terminal.x - half).toBeGreaterThan(site.maxX);
+        const westbound = railPoint(k, stops.find((s) => !s.terminal)!.s);
+        expect(westbound.x + half).toBeLessThan(site.minX);
+        expect(westbound.x).toBeCloseTo(
+          (NAMED_AVENUES.find((r) => r.name === "14th Av")!.c +
+            NAMED_AVENUES.find((r) => r.name === "Park Av")!.c) / 2,
+        );
       }
     }
     driveTrain(r, 1);
