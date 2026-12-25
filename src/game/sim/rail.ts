@@ -320,29 +320,29 @@ export function createRail(): Rail {
       name: "Union St Rail",
       elevated: true,
       corners: corners("J"),
-      tunnels: [tunnel(true, S("Union St"), 10, "Park Av", "Bowery")],
+      tunnels: [tunnel(true, S("Union St"), 10, "Fillmore St", "Potrero Av")],
       // Paired stops on the double track, then one on each turning loop.
-      double: [{ from: [A("Lexington Av"), S("Union St")], to: [A("Hudson Av"), S("Union St")] }],
+      double: [{ from: [A("Van Ness Av"), S("Union St")], to: [A("Embarcadero"), S("Union St")] }],
       named: [
         {
-          x: A("Lexington Av") + o,
-          z: S("Chambers St") - 74,
+          x: A("Van Ness Av") + o,
+          z: S("Mission St") - 74,
           h: Math.PI,
-          name: "Lexington Av & Chambers St",
+          name: "Van Ness Av & Mission St",
           terminal: false,
         },
         {
           x: A("Broadway") - o,
-          z: S("Chambers St") + 74,
+          z: S("Mission St") + 74,
           h: 0,
-          name: "Broadway & Chambers St",
+          name: "Broadway & Mission St",
           terminal: false,
         },
         {
-          x: A("Lexington Av") + o,
+          x: A("Van Ness Av") + o,
           z: S("Fulton St") - 74,
           h: Math.PI,
-          name: "Lexington Av & Fulton St",
+          name: "Van Ness Av & Fulton St",
           terminal: false,
         },
         {
@@ -353,69 +353,69 @@ export function createRail(): Rail {
           terminal: false,
         },
         {
-          x: A("Mercer Av") + o,
+          x: A("Sunset Blvd") + o,
           z: S("Market St") - 74,
           h: Math.PI,
-          name: "Mercer Av & Market St",
+          name: "Sunset Blvd & Market St",
           terminal: false,
         },
         {
-          x: A("Hudson Av") - o,
+          x: A("Embarcadero") - o,
           z: S("Market St") + 74,
           h: 0,
-          name: "Hudson Av & Market St",
+          name: "Embarcadero & Market St",
           terminal: false,
         },
         {
           x: A("Columbus Av"),
           z: S("Union St") + o,
           h: Math.PI / 2,
-          name: "Grand Central",
+          name: "San Francisco Central",
           terminal: false,
         },
         {
           x: A("Columbus Av"),
           z: S("Union St") - o,
           h: -Math.PI / 2,
-          name: "Grand Central",
+          name: "San Francisco Central",
           terminal: false,
         },
       ],
       terminalLoops: true,
       loops: [
-        [A("Mercer Av") + o, (S("Canal St") + S("Houston St")) / 2, Math.PI],
-        [(A("Broadway") + A("Lexington Av")) / 2, S("Bleecker St") + o, Math.PI / 2],
+        [A("Sunset Blvd") + o, (S("California St") + S("Geary Blvd")) / 2, Math.PI],
+        [(A("Broadway") + A("Van Ness Av")) / 2, S("Judah St") + o, Math.PI / 2],
       ],
     },
     {
       id: "K",
-      name: "Market–Chambers Rail",
+      name: "Market–Mission Rail",
       elevated: false,
       corners: corners("K"),
       tunnels: [
-        tunnel(false, A("Columbus Av"), 17, "Market St", "Harbor St"),
-        tunnel(true, S("Chambers St"), 16, "Varick Av", "Lenox Av"),
+        tunnel(false, A("Columbus Av"), 17, "Market St", "Howard St"),
+        tunnel(true, S("Mission St"), 16, "Castro St", "Cesar Chavez St"),
       ],
       double: [
-        { from: [A("Lexington Av"), S("Market St")], to: [A("Columbus Av"), S("Market St")] },
-        { from: [A("Columbus Av"), S("Market St")], to: [A("Columbus Av"), S("Chambers St")] },
-        { from: [A("Columbus Av"), S("Chambers St")], to: [A("Bowery"), S("Chambers St")] },
-        { from: [A("Lenox Av"), S("Bleecker St")], to: [A("Delancey Av"), S("Bleecker St")] },
+        { from: [A("Van Ness Av"), S("Market St")], to: [A("Columbus Av"), S("Market St")] },
+        { from: [A("Columbus Av"), S("Market St")], to: [A("Columbus Av"), S("Mission St")] },
+        { from: [A("Columbus Av"), S("Mission St")], to: [A("Potrero Av"), S("Mission St")] },
+        { from: [A("Cesar Chavez St"), S("Judah St")], to: [A("Church St"), S("Judah St")] },
       ],
       // Market's surface platforms stand outside the hall: its terminal to the east and its return
-      // platform one block west, leaving both bus driveways clear. Chambers has underground platforms.
+      // platform one block west, leaving both bus driveways clear. Mission has underground platforms.
       named: [
-        { x: A("Lexington Av") + o, z: S("Houston St") - 74, h: Math.PI, name: "Lexington Av & Houston St", terminal: false },
-        { x: A("Broadway") - o, z: S("Houston St") + 74, h: 0, name: "Broadway & Houston St", terminal: false },
-        { x: (A("Broadway") + A("Lexington Av")) / 2, z: S("Market St") + o, h: Math.PI / 2, name: "Market St & 5th Av", terminal: false },
+        { x: A("Van Ness Av") + o, z: S("Geary Blvd") - 74, h: Math.PI, name: "Van Ness Av & Geary Blvd", terminal: false },
+        { x: A("Broadway") - o, z: S("Geary Blvd") + 74, h: 0, name: "Broadway & Geary Blvd", terminal: false },
+        { x: (A("Broadway") + A("Van Ness Av")) / 2, z: S("Market St") + o, h: Math.PI / 2, name: "Market St & 5th Av", terminal: false },
         {
           x: A("Columbus Av") + o,
           z: S("Union St"),
           h: Math.PI,
-          name: "Grand Central",
+          name: "San Francisco Central",
           terminal: false,
         },
-        { x: A("Columbus Av") - o, z: S("Union St"), h: 0, name: "Grand Central", terminal: false },
+        { x: A("Columbus Av") - o, z: S("Union St"), h: 0, name: "San Francisco Central", terminal: false },
         {
           x: (SECOND_TERMINAL_SITE.minX + SECOND_TERMINAL_SITE.maxX) / 2 + 74,
           z: S("Market St") + o,
@@ -424,7 +424,7 @@ export function createRail(): Rail {
           terminal: true,
         },
         {
-          x: (A("14th Av") + A("Park Av")) / 2,
+          x: (A("14th Av") + A("Fillmore St")) / 2,
           z: S("Market St") - o,
           h: -Math.PI / 2,
           name: "Market Transit Center",
@@ -432,23 +432,23 @@ export function createRail(): Rail {
         },
         {
           x: (TERMINAL_SITE.minX + TERMINAL_SITE.maxX) / 2,
-          z: S("Chambers St") + o,
+          z: S("Mission St") + o,
           h: Math.PI / 2,
-          name: "Chambers Transit Center",
+          name: "Mission Transit Center",
           terminal: false,
         },
         {
           x: (TERMINAL_SITE.minX + TERMINAL_SITE.maxX) / 2,
-          z: S("Chambers St") - o,
+          z: S("Mission St") - o,
           h: -Math.PI / 2,
-          name: "Chambers Transit Center",
+          name: "Mission Transit Center",
           terminal: true,
         },
       ],
       terminalLoops: false,
       loops: [
-        [A("Delancey Av") + o, (S("Bleecker St") + S("Fulton St")) / 2, Math.PI],
-        [(A("Broadway") + A("Lexington Av")) / 2, S("Canal St") - o, -Math.PI / 2],
+        [A("Church St") + o, (S("Judah St") + S("Fulton St")) / 2, Math.PI],
+        [(A("Broadway") + A("Van Ness Av")) / 2, S("California St") - o, -Math.PI / 2],
       ],
     },
   ];
@@ -464,7 +464,7 @@ export function createRail(): Rail {
     };
     if (plan.elevated) {
       const a = trackS(line, A("Broadway") - o, S("Liberty St"), 0),
-        b = line.length + trackS(line, A("Lexington Av") + o, S("Liberty St"), Math.PI);
+        b = line.length + trackS(line, A("Van Ness Av") + o, S("Liberty St"), Math.PI);
       line.elevated.push({ a, b, height: 14, ramp: 320 });
     }
     /** Street stops already placed: two transit-only stop lanes must never lie side by side. */

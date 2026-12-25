@@ -38,12 +38,12 @@ function makeAtlas(names: string[]): Atlas {
     ctx.textBaseline = "middle";
     names.forEach((name, i) => {
       const { x, y } = place(i);
-      ctx.fillStyle = "#0b6b3a";
+      ctx.fillStyle = "#f4f3eb";
       ctx.fillRect(x, y, CELL_W, CELL_H);
-      ctx.strokeStyle = "#f4f6f2";
+      ctx.strokeStyle = "#202323";
       ctx.lineWidth = 4;
       ctx.strokeRect(x + 6, y + 6, CELL_W - 12, CELL_H - 12);
-      ctx.fillStyle = "#f4f6f2";
+      ctx.fillStyle = "#202323";
       let size = 46;
       do {
         ctx.font = `bold ${size}px "Helvetica Neue", Helvetica, Arial, sans-serif`;

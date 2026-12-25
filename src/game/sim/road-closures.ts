@@ -14,7 +14,7 @@ function railReserve(avenue: string): Box {
 }
 /** Only the 3.2-metre strip directly below each track is reserved; outer road lanes stay open. */
 export const BROADWAY_RAIL_RESERVE = railReserve("Broadway");
-export const LEXINGTON_RAIL_RESERVE = railReserve("Lexington Av");
+export const LEXINGTON_RAIL_RESERVE = railReserve("Van Ness Av");
 export const ROAD_CLOSURES: readonly Box[] = [BROADWAY_RAIL_RESERVE, LEXINGTON_RAIL_RESERVE];
 /** Straight road links touching the reserve are disconnected; other roads stay connected. */
 export function roadConnectionOpen(x: number, z: number, x2: number, z2: number): boolean {

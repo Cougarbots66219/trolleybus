@@ -75,7 +75,7 @@ export interface Box {
   maxZ: number;
 }
 
-/** A redeveloped block beside Chambers Street, reserved for the off-street terminal. */
+/** A redeveloped block beside Mission Street, reserved for the off-street terminal. */
 export const TERMINAL_SITE: Box = { minX: -1267, maxX: -1202, minZ: 753, maxZ: 807 };
 export const SECOND_TERMINAL_SITE: Box = {
   minX: -3566.5,

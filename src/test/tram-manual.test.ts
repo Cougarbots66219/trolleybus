@@ -85,7 +85,7 @@ describe("manual tram and safety fines", () => {
   });
   it("adds spaced northwest K platforms without moving the transit-center calls", () => {
     const k=createRail().lines[1]!;
-    for(const name of ["Broadway & Houston St","Lexington Av & Houston St","Market St & 5th Av"]) {
+    for(const name of ["Broadway & Geary Blvd","Van Ness Av & Geary Blvd","Market St & 5th Av"]) {
       const st=k.stations.find(st=>st.name===name)!;
       expect(st).toBeDefined();
       const p=railPoint(k,st.s);

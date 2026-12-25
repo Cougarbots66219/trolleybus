@@ -103,7 +103,7 @@ export function RailHud() {
       <div className={`${panel} absolute right-3 top-3 p-1.5 sm:right-4 sm:top-4`}>
         <Minimap tram />
         <div className="flex items-center gap-2 px-1 pt-1 text-[0.65rem] text-primary">
-          <span className="w-6 border-t-2 border-dashed border-primary" /> Underground · GC: J/K
+          <span className="w-6 border-t-2 border-dashed border-primary" /> Underground · SF Central: J/K
           <span className="w-4 border-t-2 border-double border-success" /> Elevated
         </div>
       </div>

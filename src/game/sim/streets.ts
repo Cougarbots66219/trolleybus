@@ -6,9 +6,9 @@ export interface NamedRoad extends RoadSpec {
   name: string;
 }
 
-/** The wide trunk roads carry proper names; the roads between them are numbered, as in Manhattan. */
-const TRUNK_AVENUES = ["Broadway", "Lexington Av", "Madison Av", "Park Av", "Amsterdam Av", "Columbus Av", "Varick Av", "Delancey Av", "Bowery", "Lenox Av", "Hudson Av", "Mercer Av"];
-const TRUNK_STREETS = ["Canal St", "Houston St", "Market St", "Grand St", "Union St", "Liberty St", "Harbor St", "Chambers St", "Fulton St", "Bleecker St"];
+/** The wide trunk roads carry proper names; the roads between them are numbered, in this San Francisco-inspired grid. */
+const TRUNK_AVENUES = ["Broadway", "Van Ness Av", "Franklin St", "Fillmore St", "Divisadero St", "Columbus Av", "Castro St", "Church St", "Potrero Av", "Cesar Chavez St", "Embarcadero", "Sunset Blvd"];
+const TRUNK_STREETS = ["California St", "Geary Blvd", "Market St", "Sacramento St", "Union St", "Liberty St", "Howard St", "Mission St", "Fulton St", "Judah St"];
 const TRUNK_WIDTH = 24;
 
 export function ordinal(n: number): string {

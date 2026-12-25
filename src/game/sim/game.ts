@@ -918,7 +918,7 @@ export function stepGame(g: Game, input: BusInput, dt: number) {
       g.depot = "parked";
       g.phase = "summary";
       g.nav.path = null;
-      say(g, "Parked at Chambers Depot. Choose your next shift.", "good", 8);
+      say(g, "Parked at Mission Depot. Choose your next shift.", "good", 8);
     } else {
       g.navTimer -= dt;
       if (g.navTimer <= 0) {
@@ -1122,7 +1122,7 @@ export function rating(g: Game): number {
   return Math.round(r * 2) / 2;
 }
 
-/** An off-service parking bay inside the existing wired Chambers facility. */
+/** An off-service parking bay inside the existing wired Mission facility. */
 export function driveToDepot(g: Game) {
   if (g.phase !== "summary" || g.practice || g.mode !== "bus") return;
   g.depotStop = g.terminal.bays[0]?.stop ?? null;
@@ -1136,7 +1136,7 @@ export function driveToDepot(g: Game) {
   updateNav(g);
   say(
     g,
-    "Drive to Chambers Depot. Follow the map to the depot bay, stop and hold Space to park.",
+    "Drive to Mission Depot. Follow the map to the depot bay, stop and hold Space to park.",
     "info",
     12,
   );

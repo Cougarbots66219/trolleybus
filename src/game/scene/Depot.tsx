@@ -25,7 +25,7 @@ export function Depot() {
     <group
       position={[bay.x, 0, bay.z]}
       rotation-y={Math.atan2(bay.dirX, bay.dirZ)}
-      name="Chambers depot parking bay"
+      name="Mission depot parking bay"
     >
       <mesh position={[-4, 3.4, 0]}>
         <boxGeometry args={[0.1, 1.1, 4.4]} />

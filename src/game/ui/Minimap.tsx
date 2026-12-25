@@ -126,9 +126,9 @@ export function Minimap({ tram = false }: { tram?: boolean }) {
             ctx.beginPath();
             ctx.arc(X(p.x), Z(p.z), active ? 4 : 2, 0, Math.PI * 2);
             ctx.fill();
-            if (station.name === "Grand Central") {
+            if (station.name === "San Francisco Central") {
               ctx.font = "bold 9px sans-serif";
-              ctx.fillText("GC", X(p.x) + 4, Z(p.z) - 4);
+              ctx.fillText("SF", X(p.x) + 4, Z(p.z) - 4);
             }
           }
         }

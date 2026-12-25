@@ -54,10 +54,10 @@ describe("mixed rail service", () => {
       expect(terminals.filter((s) => s.underground)).toHaveLength(l.id === "K" ? 1 : 0);
     }
   });
-  it("keeps line K's long Bleecker St turning loop on its transit-center route", () => {
+  it("keeps line K's long Judah St turning loop on its transit-center route", () => {
     const k = createRail().lines[1]!;
     const columbus = NAMED_AVENUES.find((r) => r.name === "Columbus Av")!.c;
-    const bleecker = NAMED_STREETS.find((r) => r.name === "Bleecker St")!.c;
+    const bleecker = NAMED_STREETS.find((r) => r.name === "Judah St")!.c;
     let onAvenue = 0,
       onStreet = 0;
     for (let s = 0; s < k.length; s += 1) {
@@ -69,14 +69,14 @@ describe("mixed rail service", () => {
     expect(k.length / 2).toBeGreaterThan(2552 + 800);
     expect(onAvenue).toBeGreaterThan(2500);
     expect(onStreet).toBeGreaterThan(900);
-    expect(k.stations.some((s) => s.name.startsWith("Bleecker St"))).toBe(true);
+    expect(k.stations.some((s) => s.name.startsWith("Judah St"))).toBe(true);
   });
   it("connects both transit centers in both directions and makes them the trip terminals", () => {
     const r = createRail();
     const k = r.lines[1]!;
     for (const [name, site] of [
       ["Market Transit Center", SECOND_TERMINAL_SITE],
-      ["Chambers Transit Center", TERMINAL_SITE],
+      ["Mission Transit Center", TERMINAL_SITE],
     ] as const) {
       const stops = k.stations.filter((s) => s.name === name);
       expect(stops).toHaveLength(2);
@@ -86,8 +86,8 @@ describe("mixed rail service", () => {
       expect(stops.filter((s) => s.terminal)).toHaveLength(1);
       for (const stop of stops) {
         const p = railPoint(k, stop.s);
-        expect(stop.underground).toBe(name === "Chambers Transit Center");
-        if (name === "Chambers Transit Center")
+        expect(stop.underground).toBe(name === "Mission Transit Center");
+        if (name === "Mission Transit Center")
           expect(Math.hypot(p.x - (site.minX + site.maxX) / 2, p.z - site.maxZ)).toBeLessThan(90);
         else expect(Math.abs(p.z - site.maxZ)).toBeLessThan(20);
       }
@@ -101,7 +101,7 @@ describe("mixed rail service", () => {
         expect(westbound.x + half).toBeLessThan(site.minX);
         expect(westbound.x).toBeCloseTo(
           (NAMED_AVENUES.find((r) => r.name === "14th Av")!.c +
-            NAMED_AVENUES.find((r) => r.name === "Park Av")!.c) / 2,
+            NAMED_AVENUES.find((r) => r.name === "Fillmore St")!.c) / 2,
         );
       }
     }
@@ -109,8 +109,8 @@ describe("mixed rail service", () => {
     const t = r.trains[r.player!]!;
     expect(railDestination(k, t)).toBe("Market Transit Center");
     t.next = k.stations.findIndex((s) => s.name === "Market Transit Center" && s.terminal) + 1;
-    expect(railDestination(k, t)).toBe("Chambers Transit Center");
-    t.next = k.stations.findIndex((s) => s.name === "Chambers Transit Center" && s.terminal) + 1;
+    expect(railDestination(k, t)).toBe("Mission Transit Center");
+    t.next = k.stations.findIndex((s) => s.name === "Mission Transit Center" && s.terminal) + 1;
     expect(railDestination(k, t)).toBe("Market Transit Center");
   });
   it("starts K at its northwest loop and follows the stops toward Market", () => {
@@ -119,11 +119,11 @@ describe("mixed rail service", () => {
     driveTrain(r, 1);
     const t = r.trains[r.player!]!, p = railPoint(k, t.s);
     expect(initial.s).toBe(t.s);
-    expect(p.z).toBeCloseTo(NAMED_STREETS.find((s) => s.name === "Canal St")!.c - RAIL_OFFSET);
-    expect(p.x).toBeLessThan(NAMED_AVENUES.find((s) => s.name === "Lexington Av")!.c);
+    expect(p.z).toBeCloseTo(NAMED_STREETS.find((s) => s.name === "California St")!.c - RAIL_OFFSET);
+    expect(p.x).toBeLessThan(NAMED_AVENUES.find((s) => s.name === "Van Ness Av")!.c);
     expect(p.x).toBeGreaterThan(NAMED_AVENUES.find((s) => s.name === "Broadway")!.c);
     expect(Math.sin(p.heading)).toBeCloseTo(-1);
-    expect(k.stations[t.next]!.name).toBe("Broadway & Houston St");
+    expect(k.stations[t.next]!.name).toBe("Broadway & Geary Blvd");
     expect(railDestination(k, t)).toBe("Market Transit Center");
     const market = k.stations.findIndex((s) => s.name === "Market Transit Center" && s.terminal);
     expect(t.goal).toBe((market - t.next + k.stations.length) % k.stations.length + 1);
@@ -358,7 +358,7 @@ describe("mixed rail service", () => {
     const t = r.trains[0]!,
       l = r.lines[0]!;
     // Exercise gears on elevated track, independent of street signal phases or stop ordering.
-    const station = l.stations.findIndex((st) => st.name === "Lexington Av & Fulton St");
+    const station = l.stations.findIndex((st) => st.name === "Van Ness Av & Fulton St");
     t.s = l.stations[station]!.s + 100;
     t.next = station + 1;
     const start = t.s,

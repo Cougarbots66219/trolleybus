@@ -62,7 +62,7 @@ function read(g: Game) {
     transitCenter: st?.transitCenter ?? "",
     terminal: g.activeStop === g.tripEnd,
     line: g.lines[g.line]?.def.id ?? "",
-    dest: g.depot === "driving" ? "Chambers Depot · hold Space in the bay to park" : destination(g),
+    dest: g.depot === "driving" ? "Mission Depot · hold Space in the bay to park" : destination(g),
     tripStops: g.tripStops,
     pathDist: g.nav.path?.dist ?? -1,
     offWire: g.nav.offWire,

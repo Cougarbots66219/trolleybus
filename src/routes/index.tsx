@@ -2,9 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import Game from "@/game/Game";
 
-const TITLE = "NYC Trolleybus Simulator: drive under the wires";
+const TITLE = "San Francisco Trolleybus Simulator: drive under the wires";
 const DESCRIPTION =
-  "A 3D trolleybus driving game: follow the overhead wires, set the switches with your turn signal, restring the poles after a dewire and keep your passengers on schedule.";
+  "A San Francisco-inspired 3D trolleybus and light-rail driving game: follow the overhead wires, set the switches with your turn signal, restring the poles after a dewire and keep your passengers on schedule.";
 
 // The game needs WebGL and the browser's audio and input, so it never renders on the server.
 export const Route = createFileRoute("/")({

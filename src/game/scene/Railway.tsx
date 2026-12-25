@@ -377,12 +377,12 @@ function nameTexture(line: RailLine, stop: RailStop) {
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 44px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(stop.name === "Grand Central" ? "J K" : line.id, 64, 80);
+    ctx.fillText(stop.name === "San Francisco Central" ? "J K" : line.id, 64, 80);
     ctx.textAlign = "left";
     ctx.fillStyle = stop.underground ? "#15282c" : "#ffb020";
     ctx.font = "bold 30px sans-serif";
     ctx.fillText(stop.name, 116, 74, 384);
-    if (stop.name === "Grand Central") {
+    if (stop.name === "San Francisco Central") {
       ctx.font = "bold 18px sans-serif";
       ctx.fillText("TRANSFER · J / K · CONCOURSE ↑", 116, 100, 384);
     }
@@ -518,14 +518,14 @@ function Station({ line, stop }: { line: RailLine; stop: RailStop }) {
       root.current.visible = Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 300;
   });
   const edge = -RAIL_PLATFORM_EDGE;
-  const grand = stop.name === "Grand Central";
+  const grand = stop.name === "San Francisco Central";
   return (
     <group ref={root} position={[p.x, p.y, p.z]} rotation-y={p.heading} name="Rail station">
       {stop.underground ? (
         <group
           name={
             grand
-              ? "Grand Central underground platform · J and K"
+              ? "San Francisco Central underground platform · J and K"
               : "Underground station hall with right-side platform"
           }
         >
@@ -626,7 +626,7 @@ function GrandPlatformDetails() {
   }, []);
   useEffect(() => () => geometries.forEach((g) => g?.dispose()), [geometries]);
   return (
-    <group name="Grand Central marble and brass coffers">
+    <group name="San Francisco Central marble and brass coffers">
       {geometries.map(
         (g, i) =>
           g && (
@@ -641,7 +641,7 @@ function GrandPlatformDetails() {
 /** Shared concourse above J's platforms and K's lower level, entirely below street level. */
 function GrandCentralConcourse() {
   const root = useRef<THREE.Group>(null);
-  const x = getGame().rail.lines[0]?.stations.find((st) => st.name === "Grand Central");
+  const x = getGame().rail.lines[0]?.stations.find((st) => st.name === "San Francisco Central");
   const line = getGame().rail.lines[0];
   const p = x && line ? railPoint(line, x.s) : null;
   const geometry = useMemo(() => {
@@ -688,7 +688,7 @@ function GrandCentralConcourse() {
     <group
       ref={root}
       position={[p.x, 0, p.z - RAIL_OFFSET]}
-      name="Grand Central shared underground transfer concourse"
+      name="San Francisco Central shared underground transfer concourse"
     >
       <mesh geometry={geometry}>
         <meshBasicMaterial color="#d5cbb7" side={THREE.DoubleSide} />

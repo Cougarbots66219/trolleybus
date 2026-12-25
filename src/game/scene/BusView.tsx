@@ -28,8 +28,8 @@ const DRUM = { x: 0.55, y: 1.55, z: -6.14 };
 const BUS_INV = new THREE.Matrix4();
 
 /**
- * "Live Wire" livery, painted onto the single-colour body: a pearl front, a navy-to-teal sweep that
- * rises to the roof at the rear, cyan and amber pinstripes riding the sweep, and a lightning bolt.
+ * Muni-inspired livery, painted onto the single-colour body: silver upper panels,
+ * a broad red belt and lower body, a dark skirt and a pale roof.
  * Bus space: x across, y up from the road, z along the bus (front at about +6, rear at about -6).
  */
 function liveryMaterial(): THREE.MeshPhysicalMaterial {
@@ -55,30 +55,14 @@ function liveryMaterial(): THREE.MeshPhysicalMaterial {
         "#include <color_fragment>",
         `#include <color_fragment>
         float by = vBus.y;
-        float bz = vBus.z;
         float aa = 0.012;
-        // how far the sweep has risen: 0 at the front, 1 at the rear
-        float rise = 1.0 - smoothstep(-4.6, 3.8, bz);
-        float edge = 0.62 + 2.5 * pow(rise, 1.35) + 0.05 * sin(bz * 1.7);
-        vec3 pearl = vec3(0.94, 0.95, 0.96);
-        vec3 deep = mix(vec3(0.0, 0.42, 0.46), vec3(0.02, 0.05, 0.2), 1.0 - smoothstep(-6.0, 1.5, bz));
-        vec3 cyan = vec3(0.1, 0.85, 0.95);
-        vec3 amber = vec3(1.0, 0.62, 0.05);
-        vec3 livery = pearl;
-        // amber then cyan pinstripes just above the sweep
-        livery = mix(livery, amber, smoothstep(edge + 0.26, edge + 0.26 - aa, by) * smoothstep(edge + 0.17, edge + 0.17 + aa, by));
-        livery = mix(livery, cyan, smoothstep(edge + 0.11, edge + 0.11 - aa, by) * smoothstep(edge + 0.04, edge + 0.04 + aa, by));
-        float inSweep = smoothstep(edge, edge - aa, by);
-        livery = mix(livery, deep, inSweep);
-        // lightning bolt across the dark rear half
-        float tri = abs(fract(bz * 0.55) - 0.5) * 2.0;
-        float boltY = 1.25 + 0.5 * tri + 0.12 * rise;
-        float bolt = smoothstep(0.05, 0.05 - aa, abs(by - boltY)) * smoothstep(-0.6, -1.0, bz) * smoothstep(-5.9, -5.5, bz);
-        livery = mix(livery, cyan, bolt * inSweep);
-        // thin amber sill line, dark skirt, satin grey roof
-        livery = mix(livery, amber, smoothstep(0.47, 0.47 - aa, by) * smoothstep(0.42, 0.42 + aa, by));
-        livery = mix(livery, vec3(0.04, 0.05, 0.07), smoothstep(0.42, 0.42 - aa, by));
-        livery = mix(livery, vec3(0.2, 0.22, 0.25), smoothstep(2.94, 2.94 + aa, by));
+        vec3 silver = vec3(0.79, 0.81, 0.82);
+        vec3 red = vec3(0.72, 0.025, 0.045);
+        vec3 livery = mix(red, silver, smoothstep(1.38 - aa, 1.38 + aa, by));
+        float belt = smoothstep(1.52, 1.52 + aa, by) * (1.0 - smoothstep(1.64, 1.64 + aa, by));
+        livery = mix(livery, red, belt);
+        livery = mix(livery, vec3(0.08, 0.09, 0.1), 1.0 - smoothstep(0.39, 0.39 + aa, by));
+        livery = mix(livery, vec3(0.88, 0.89, 0.88), smoothstep(2.94, 2.94 + aa, by));
         diffuseColor.rgb = livery;`,
       );
   };

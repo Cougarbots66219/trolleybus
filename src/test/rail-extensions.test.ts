@@ -17,11 +17,11 @@ import { BOUNDS } from "@/game/sim/world";
 import { createTransitPriority } from "@/game/sim/signals";
 
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
-describe("corner rail extensions and Grand Central", () => {
-  it("adds two elevated Chambers Street stops with straight, level boarding", () => {
+describe("corner rail extensions and San Francisco Central", () => {
+  it("adds two elevated Mission Street stops with straight, level boarding", () => {
     const l = createRail().lines[0]!;
     expect(l.stations.filter((st) => railHeight(l, st.s) > 5)).toHaveLength(5);
-    for (const name of ["Lexington Av & Chambers St", "Broadway & Chambers St"]) {
+    for (const name of ["Van Ness Av & Mission St", "Broadway & Mission St"]) {
       const st = l.stations.find((s) => s.name === name)!;
       expect(st).toBeDefined();
       expect(st.terminal).toBe(false);
@@ -73,12 +73,12 @@ describe("corner rail extensions and Grand Central", () => {
     expect(raised).toBeGreaterThan(2000);
     expect(railHeight(l, 0)).toBeCloseTo(railHeight(l, l.length));
   });
-  it("keeps Grand Central underground for both lines in both directions with separated levels", () => {
+  it("keeps San Francisco Central underground for both lines in both directions with separated levels", () => {
     const r = createRail();
     const centerX = (BOUNDS.minX + BOUNDS.maxX) / 2;
     const centerZ = (BOUNDS.minZ + BOUNDS.maxZ) / 2;
     for (const l of r.lines) {
-      const stops = l.stations.filter((st) => st.name === "Grand Central");
+      const stops = l.stations.filter((st) => st.name === "San Francisco Central");
       expect(stops).toHaveLength(2);
       for (const st of stops) {
         const p = railPoint(l, st.s);
@@ -94,11 +94,11 @@ describe("corner rail extensions and Grand Central", () => {
     }
     const upper = railPoint(
       r.lines[0]!,
-      r.lines[0]!.stations.find((s) => s.name === "Grand Central")!.s,
+      r.lines[0]!.stations.find((s) => s.name === "San Francisco Central")!.s,
     );
     const lower = railPoint(
       r.lines[1]!,
-      r.lines[1]!.stations.find((s) => s.name === "Grand Central")!.s,
+      r.lines[1]!.stations.find((s) => s.name === "San Francisco Central")!.s,
     );
     expect(Math.hypot(upper.x - lower.x, upper.z - lower.z)).toBeLessThan(4);
     expect(upper.y - lower.y).toBeGreaterThan(6.6);

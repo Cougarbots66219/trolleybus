@@ -69,7 +69,7 @@ export function connectTerminal(
   const dx = site.minX - TERMINAL_SITE.minX,
     dz = site.minZ - TERMINAL_SITE.minZ;
   const routes = second ? ["1", "22"] : ["14", "30"];
-  const name = second ? "Market Transit Center" : "Chambers Transit Center";
+  const name = second ? "Market Transit Center" : "Mission Transit Center";
   // the lane that runs past the hall doors, and the street stop on it that the bays replace
   const original = net.edges.find((e) => {
     const a = e.pts[0],

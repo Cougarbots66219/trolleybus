@@ -125,10 +125,10 @@ export function Menu() {
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
           <div>
             <div className="text-[0.7rem] font-semibold uppercase tracking-[0.3em] text-line">
-              NYC Transit · Line {line?.def.id} {line?.def.name}
+              SF Muni · Line {line?.def.id} {line?.def.name}
             </div>
             <h1 className="font-display text-5xl font-bold uppercase leading-none tracking-wide text-primary sm:text-6xl">
-              Trolleybus Simulator
+              SF Trolleybus Simulator
             </h1>
           </div>
           {best !== null && (
@@ -158,7 +158,7 @@ export function Menu() {
         ) : phase === "summary" ? (
           <div className="py-6">
             <h2 className="font-display text-3xl font-semibold uppercase tracking-wide">
-              {g.depot === "parked" ? "Parked at Chambers Depot" : `Arrived at ${destination(g)}`}
+              {g.depot === "parked" ? "Parked at Mission Depot" : `Arrived at ${destination(g)}`}
             </h2>
             <div className="mt-2 flex gap-1" aria-label={`${stars} out of 5 stars`}>
               {[1, 2, 3, 4, 5].map((i) => (
@@ -194,7 +194,7 @@ export function Menu() {
           <div className="grid gap-6 py-6 sm:grid-cols-2">
             <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
               <p>
-                Drive a 40-foot electric trolleybus through the city. Your power comes down two{" "}
+                Drive a 40-foot electric trolleybus through a San Francisco-inspired city. Your power comes down two{" "}
                 <span className="text-foreground">collector poles</span> from the overhead wires, so
                 stay under them.
               </p>
@@ -216,7 +216,7 @@ export function Menu() {
                 and dewire recovery, with no time limit. Then start a fresh regular route.
               </p>
               <p>
-                <span className="text-foreground">Chambers Transit Center</span>: enter the indoor
+                <span className="text-foreground">Mission Transit Center</span>: enter the indoor
                 bus hall at {g.terminal.streetName}. Line 14 uses Bay A; line 30 uses Bay B. Market
                 Transit Center serves lines 1 and 22. Follow the wired loops back out. Ordinary
                 street stops use the original sidewalk; only selected stops have bulge-outs.
